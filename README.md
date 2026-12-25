@@ -7,7 +7,7 @@
 - 原版在线地址（GitHub Pages，推送 `main` 后由 CI 自动部署新版本）：<https://zjl-3.github.io/chemical-puzzle/>
 - 本地运行：`npm run dev`（开发）或 `npm run preview`（生产构建预览）
 
-> 版本说明：本仓库已按《化学消消乐》核心玩法重构任务书从 v1（棋盘三消 + 库存 + 独立实验台）重构为 v2（全部化学反应直接发生在棋盘上）。旧版在线页面需将本次提交推送到 `main` 后才会更新为 v2。
+> 版本说明：本仓库已按《化学消消乐》核心玩法重构任务书从 v1（棋盘三消 + 库存 + 独立实验台）重构为 v2（全部化学反应直接发生在棋盘上），提交已推送到 `main`，由 GitHub Actions 自动运行测试、构建并部署到 GitHub Pages。
 
 ---
 
@@ -191,4 +191,4 @@ npm test
 4. **体验优化**：动画速度设置、手机端手势与布局细节打磨、可访问性（色弱模式 / 键盘操作）、更丰富的粒子与音效层次。
 5. **部署**：将本次重构提交并推送到 `zjl-3/chemical-puzzle` 的 `main`，由 GitHub Actions（`.github/workflows/deploy.yml`）自动运行 `npm test`、构建并发布到 GitHub Pages。
 
-> 说明：本次重构已在本地工作区完成并通过 `npm test`、`npm run build` 与真实浏览器冒烟；当前环境未提供 GitHub 写入凭据，推送线上更新需在配置凭据后执行 `git push origin main`。
+> 说明：本次重构已通过 `npm test`、`npm run build` 与真实浏览器冒烟，并已推送到 `zjl-3/chemical-puzzle` 的 `main` 分支；GitHub Actions 会自动运行测试、构建并发布到 <https://zjl-3.github.io/chemical-puzzle/>。
