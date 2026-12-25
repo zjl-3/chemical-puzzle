@@ -4,6 +4,8 @@
 
 技术栈：**Phaser 3 + TypeScript + Vite + Vitest + LocalStorage**，无后端、纯前端运行。
 
+**在线体验（GitHub Pages）：<https://zjl-3.github.io/chemical-puzzle/>** —— 每次推送到 `main` 都会由 `.github/workflows/deploy.yml` 自动运行测试、构建并部署到 Pages。
+
 ---
 
 ## 快速开始
