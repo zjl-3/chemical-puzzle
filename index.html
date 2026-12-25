@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#060a13" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23060a13'/%3E%3Cpath d='M26 12h12M28 12v13L16 48a4 4 0 0 0 3.6 6h24.8a4 4 0 0 0 3.6-6L36 25V12' fill='none' stroke='%2322d3ee' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='27' cy='42' r='3' fill='%2367e8f9'/%3E%3Ccircle cx='38' cy='46' r='2' fill='%2360a5fa'/%3E%3C/svg%3E"
+    />
+    <meta
+      name="description"
+      content="化学消消乐 Chemistry: Reaction Lab — 三消收集元素、化学反应合成物质、十个关卡与化学图鉴。"
+    />
+    <title>化学消消乐 · Chemistry: Reaction Lab</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="bg-decor" aria-hidden="true"></div>
+
+      <!-- 主菜单 -->
+      <section id="screen-menu" class="screen" aria-label="主菜单"></section>
+
+      <!-- 关卡选择 -->
+      <section id="screen-levels" class="screen" aria-label="关卡选择"></section>
+
+      <!-- 游戏棋盘 -->
+      <section id="screen-game" class="screen" aria-label="实验棋盘"></section>
+
+      <!-- 实验台 -->
+      <section id="screen-lab" class="screen" aria-label="实验台"></section>
+
+      <!-- 化学图鉴 -->
+      <section id="screen-codex" class="screen" aria-label="化学图鉴"></section>
+    </div>
+
+    <!-- 模态层：结算 / 暂停 / 设置 / 物质详情 -->
+    <div id="modal-root" class="modal-root" aria-live="polite"></div>
+    <!-- 全局提示条 -->
+    <div id="toast-root" class="toast-root" aria-live="polite"></div>
+    <!-- 反应横幅 -->
+    <div id="reaction-banner" class="reaction-banner" aria-live="polite"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
