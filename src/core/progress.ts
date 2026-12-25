@@ -1,10 +1,10 @@
 /**
  * 本地存档系统（LocalStorage）。
- * 保存：解锁关卡、各关成绩（星级/最佳分数）、元素与物质库存、图鉴解锁、设置、累计反应次数。
- * 具备版本号、旧版本迁移、字段清洗（clamp/过滤未知物质）与损坏存档恢复（损坏原文备份到 .backup 键）。
+ * 保存：解锁关卡、各关成绩（星级/最佳分数）、图鉴解锁、设置、累计反应次数、上次游玩关卡。
+ * 具有版本号（v2：移除旧版库存 / 实验台数据）、v1→v2 迁移、字段清洗与损坏存档恢复（备份原文到 .backup 键）。
  */
 export const SAVE_KEY = 'chem-reaction-lab.save';
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -29,7 +29,6 @@ export interface SaveData {
   /** 最近游玩的关卡（“继续游戏”入口） */
   lastLevel: number;
   levels: Record<string, LevelRecord>;
-  inventory: Record<string, number>;
   codex: string[];
   settings: GameSettings;
   totalReactions: number;
@@ -45,9 +44,7 @@ export interface SaveLoadOptions {
 
 export interface LoadResult {
   save: SaveData;
-  /** 存档损坏并已恢复为默认值 */
   recovered: boolean;
-  /** 从旧版本迁移 */
   migrated: boolean;
   reason?: string;
 }
@@ -58,7 +55,6 @@ export function createDefaultSave(opts: Pick<SaveLoadOptions, 'defaultCodex'>): 
     unlockedLevel: 1,
     lastLevel: 1,
     levels: {},
-    inventory: {},
     codex: [...opts.defaultCodex],
     settings: { sound: true },
     totalReactions: 0,
@@ -76,7 +72,7 @@ function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
-/** 清洗任意来源的存档数据，保证返回结构完整、数值合法、不出现未知物质与负库存 */
+/** 清洗任意来源的存档数据：保证结构完整、数值合法、只保留已知物质 id */
 export function sanitizeSave(raw: unknown, opts: SaveLoadOptions, defaults?: SaveData): SaveData {
   const base = defaults ?? createDefaultSave(opts);
   const src = asRecord(raw);
@@ -96,20 +92,7 @@ export function sanitizeSave(raw: unknown, opts: SaveLoadOptions, defaults?: Sav
     levels[String(id)] = { cleared, stars, bestScore };
   }
 
-  const inventory: Record<string, number> = {};
-  for (const [id, value] of Object.entries(asRecord(src.inventory))) {
-    if (!known.has(id)) continue;
-    const qty = toInt(value, 0, 0, 999_999);
-    if (qty > 0) inventory[id] = qty;
-  }
-
   const codexSet = new Set<string>(opts.defaultCodex);
-  codexSet.add('H');
-  codexSet.add('O');
-  codexSet.add('C');
-  codexSet.add('N');
-  codexSet.add('Na');
-  codexSet.add('Cl');
   const rawCodex = Array.isArray(src.codex) ? src.codex : [];
   for (const item of rawCodex) {
     if (typeof item === 'string' && known.has(item)) codexSet.add(item);
@@ -124,7 +107,6 @@ export function sanitizeSave(raw: unknown, opts: SaveLoadOptions, defaults?: Sav
     unlockedLevel,
     lastLevel,
     levels,
-    inventory,
     codex,
     settings: { sound },
     totalReactions: toInt(src.totalReactions, 0, 0, 9_999_999),
@@ -132,14 +114,13 @@ export function sanitizeSave(raw: unknown, opts: SaveLoadOptions, defaults?: Sav
   };
 }
 
-/** 旧版（无版本号 / version 0）存档迁移：兼容 unlocked、scores、stock、unlockedSpecies 等旧字段名 */
+/** 旧版（v1：实验台 / 库存版本）存档迁移：保留关卡进度、图鉴与设置，丢弃旧库存字段 */
 export function migrateLegacy(raw: Record<string, unknown>): Record<string, unknown> {
   return {
     version: SAVE_VERSION,
     unlockedLevel: raw.unlockedLevel ?? raw.unlocked ?? 1,
     lastLevel: raw.lastLevel ?? raw.currentLevel ?? raw.unlockedLevel ?? raw.unlocked ?? 1,
     levels: raw.levels ?? raw.scores ?? {},
-    inventory: raw.inventory ?? raw.stock ?? {},
     codex: raw.codex ?? raw.unlockedSpecies ?? [],
     settings: raw.settings ?? {},
     totalReactions: raw.totalReactions ?? 0,
@@ -154,7 +135,7 @@ export function loadSave(storage: StorageLike, opts: SaveLoadOptions): LoadResul
     try {
       storage.setItem(`${key}.backup`, text);
     } catch {
-      /* 备份失败时忽略，不影响恢复流程 */
+      /* 备份失败不影响恢复流程 */
     }
   };
 
@@ -213,8 +194,14 @@ export interface ClearResult {
   improvedStars: boolean;
 }
 
-/** 记录一次通关：保留历史最高星级与最高分，解锁下一关，并更新“继续游戏”关卡 */
-export function recordLevelClear(save: SaveData, levelId: number, stars: number, score: number, totalLevels: number): ClearResult {
+/** 记录一次通关：保留历史最高星级与最高分，解锁下一关并更新“继续游戏”关卡 */
+export function recordLevelClear(
+  save: SaveData,
+  levelId: number,
+  stars: number,
+  score: number,
+  totalLevels: number
+): ClearResult {
   const key = String(levelId);
   const prev = save.levels[key] ?? { cleared: false, stars: 0, bestScore: 0 };
   const safeStars = Math.min(3, Math.max(0, Math.floor(stars)));
@@ -237,9 +224,7 @@ export function recordLevelClear(save: SaveData, levelId: number, stars: number,
 
 export function totalStars(save: SaveData, totalLevels: number): number {
   let sum = 0;
-  for (let i = 1; i <= totalLevels; i += 1) {
-    sum += save.levels[String(i)]?.stars ?? 0;
-  }
+  for (let i = 1; i <= totalLevels; i += 1) sum += save.levels[String(i)]?.stars ?? 0;
   return sum;
 }
 

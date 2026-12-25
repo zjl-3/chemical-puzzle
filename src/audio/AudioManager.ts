@@ -9,7 +9,10 @@ export type SoundName =
   | 'invalid'
   | 'match'
   | 'clear'
+  | 'bond'
   | 'reaction'
+  | 'electric'
+  | 'nuclear'
   | 'chain'
   | 'unlock'
   | 'levelComplete'
@@ -45,11 +48,28 @@ const RECIPES: Record<SoundName, Tone[]> = {
     { freq: 920, at: 0, dur: 0.15, type: 'sine', gain: 0.12, slideTo: 380 },
     { freq: 1380, at: 0.02, dur: 0.1, type: 'triangle', gain: 0.07, slideTo: 620 }
   ],
+  bond: [
+    { freq: 587.33, at: 0, dur: 0.1, type: 'triangle', gain: 0.13 },
+    { freq: 783.99, at: 0.06, dur: 0.12, type: 'triangle', gain: 0.14 },
+    { freq: 1046.5, at: 0.12, dur: 0.2, type: 'sine', gain: 0.13 }
+  ],
   reaction: [
     { freq: 523.25, at: 0, dur: 0.16, type: 'sine', gain: 0.16 },
     { freq: 659.25, at: 0.07, dur: 0.16, type: 'sine', gain: 0.16 },
     { freq: 783.99, at: 0.14, dur: 0.18, type: 'sine', gain: 0.16 },
     { freq: 1046.5, at: 0.21, dur: 0.26, type: 'triangle', gain: 0.15 }
+  ],
+  electric: [
+    { freq: 1800, at: 0, dur: 0.05, type: 'sawtooth', gain: 0.1, slideTo: 400 },
+    { freq: 2400, at: 0.05, dur: 0.05, type: 'square', gain: 0.07, slideTo: 600 },
+    { freq: 1500, at: 0.11, dur: 0.07, type: 'sawtooth', gain: 0.1, slideTo: 260 },
+    { freq: 2100, at: 0.18, dur: 0.12, type: 'triangle', gain: 0.09, slideTo: 500 }
+  ],
+  nuclear: [
+    { freq: 80, at: 0, dur: 0.6, type: 'sawtooth', gain: 0.18, slideTo: 32 },
+    { freq: 140, at: 0.02, dur: 0.5, type: 'triangle', gain: 0.14, slideTo: 48 },
+    { freq: 520, at: 0.05, dur: 0.7, type: 'sine', gain: 0.08, slideTo: 120 },
+    { freq: 1300, at: 0.1, dur: 0.35, type: 'sine', gain: 0.05, slideTo: 300 }
   ],
   chain: [
     { freq: 659.25, at: 0, dur: 0.1, type: 'triangle', gain: 0.16 },

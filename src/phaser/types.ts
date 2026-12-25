@@ -1,16 +1,29 @@
-import type { Grid, Pos } from '../core/board';
-import type { MoveResult } from '../core/game/GameController';
+import type { BoardSnapshot, Pos } from '../core/chemistry/types';
+import type { MoveResult, SwapPreview } from '../core/game/GameController';
+
+export interface ReactiveHint {
+  reactionId: string;
+  cells: Pos[];
+}
 
 /** Phaser 棋盘场景与游戏界面层之间的桥接接口 */
 export interface BoardBridge {
-  getGrid(): Grid;
-  getElements(): string[];
-  /** 同步请求控制器执行一次交换（并立即更新逻辑状态） */
+  /** 逻辑棋盘的只读快照（用于初始化 / 洗牌后重建） */
+  getSnapshot(): BoardSnapshot;
+  /** 当前局部温度场快照 */
+  getTemp(): number[][];
+  /** 请求控制器执行一次交换（立即结算，返回完整帧序列） */
   trySwap(a: Pos, b: Pos): MoveResult;
-  /** 当所有消除 / 下落 / 洗牌动画播放完毕后回调（用于刷新 HUD、结算） */
-  onMoveResolved(result: MoveResult): void;
-  /** 无效交换（已还原）回调 */
+  /** 交换预览：是否有效、是否形成三消、将触发的反应 */
+  previewSwap(a: Pos, b: Pos): SwapPreview;
+  /** 当前棋盘上满足条件的可反应提示 */
+  getReactiveHints(): ReactiveHint[];
+  /** 所有帧动画播放完毕后的回调（刷新 HUD / 解锁图鉴 / 弹结算） */
+  onSwapResolved(result: MoveResult): void;
+  /** 无效交换（棋盘未变化） */
   onInvalidSwap(): void;
-  /** 选中一个元素棋子（用于播放提示音） */
+  /** 选中棋子提示音 */
   onTileSelected?(): void;
+  /** 每一帧动画开始播放时的回调（供界面层播放音效） */
+  onFrameAction?(frameIndex: number, result: MoveResult): void;
 }

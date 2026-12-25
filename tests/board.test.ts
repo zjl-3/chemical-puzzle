@@ -1,274 +1,222 @@
 import { describe, expect, it } from 'vitest';
+import { createChemistryEngine } from '../src/data/index';
+import { SUBSTANCE_MAP } from '../src/data/substances';
 import {
   collapseAndRefill,
+  countAtoms,
   createBoard,
   findMatches,
-  gridFromRows,
-  hasValidMove,
-  isAdjacent,
-  mulberry32,
-  resolveCascades,
-  scoreCascadeStep,
+  hasValidMatchMove,
   shuffleBoard,
+  snapshotGrid,
   swapCells,
-  wouldSwapCreateMatch,
-  type NullableGrid
+  type IsMatchable
 } from '../src/core/board';
-import { seqRng } from './helpers';
+import { findMatchGroups, resolveMatches } from '../src/core/match';
+import { EnvironmentSystem } from '../src/core/environment';
+import { inertGrid, makeGrid, seededRng, setCell } from './helpers';
 
-const EL = ['H', 'O', 'C', 'N'];
-const EL6 = ['H', 'O', 'C', 'N', 'Na', 'Cl'];
+const engine = createChemistryEngine();
+const isMatchable: IsMatchable = (id) => engine.getSubstance(id)?.matchable ?? false;
+const pH = (r: number, c: number) => ({ r, c });
+const compositionOf = (id: string) => SUBSTANCE_MAP[id]?.composition ?? {};
 
-function fullBoard(grid: string[][]): NullableGrid {
-  return grid.map((row) => row.map((cell) => cell));
-}
-
-describe('棋盘生成', () => {
-  it('初始棋盘无任何三连，且至少存在一步有效交换', () => {
-    for (const elements of [EL, EL6, ['H', 'O', 'C']]) {
-      for (let seed = 1; seed <= 12; seed += 1) {
-        const grid = createBoard(mulberry32(seed * 977), elements);
-        expect(grid).toHaveLength(8);
-        expect(grid.every((row) => row.length === 8)).toBe(true);
-        expect(findMatches(grid).cells).toEqual([]);
-        expect(hasValidMove(grid)).toBe(true);
-        for (const row of grid) for (const cell of row) expect(elements).toContain(cell);
-      }
+describe('BoardSystem：棋盘生成、交换与洗牌', () => {
+  it('随机棋盘无初始三连且至少存在一步有效三消（多种子）', () => {
+    for (const seed of [1, 7, 42, 2024, 99991]) {
+      const rng = seededRng(seed);
+      const grid = createBoard(rng, ['H', 'H', 'O', 'O', 'C', 'N', 'Cl', 'Na'], isMatchable);
+      expect(grid).toHaveLength(8);
+      expect(findMatches(grid, isMatchable).cells).toHaveLength(0);
+      expect(hasValidMatchMove(grid, isMatchable)).toBe(true);
+      for (const row of grid) for (const cell of row) expect(cell).not.toBeNull();
     }
   });
 
-  it('相同种子生成相同棋盘，不同种子不同', () => {
-    const a = createBoard(mulberry32(42), EL);
-    const b = createBoard(mulberry32(42), EL);
-    const c = createBoard(mulberry32(43), EL);
-    expect(a).toEqual(b);
-    expect(a).not.toEqual(c);
+  it('只有 2 种可匹配元素时也能生成合法棋盘', () => {
+    const grid = createBoard(seededRng(5), ['H', 'O', 'igniter'], isMatchable);
+    expect(findMatches(grid, isMatchable).cells).toHaveLength(0);
+    const matchableCells = grid.flat().filter((c) => c && isMatchable(c.species));
+    expect(matchableCells.length).toBeGreaterThan(20);
   });
 
-  it('元素种类少于 3 时拒绝生成', () => {
-    expect(() => createBoard(mulberry32(1), ['H', 'O'])).toThrow();
-  });
-});
-
-describe('匹配检测', () => {
-  it('识别横向三个相同元素', () => {
-    const grid = gridFromRows(['H H H O', 'O C N H', 'N O C N', 'C H O C']);
-    const result = findMatches(grid);
-    expect(result.runs).toHaveLength(1);
-    expect(result.cells).toEqual([{ r: 0, c: 0 }, { r: 0, c: 1 }, { r: 0, c: 2 }]);
-    expect(result.runs[0].orientation).toBe('h');
+  it('swapCells 精确交换两格棋子对象', () => {
+    const grid = inertGrid(4);
+    setCell(grid, 1, 1, 'H');
+    setCell(grid, 1, 2, 'O');
+    const h = grid[1][1];
+    swapCells(grid, pH(1, 1), pH(1, 2));
+    expect(grid[1][2]).toBe(h);
+    expect(grid[1][1]?.species).toBe('O');
   });
 
-  it('识别纵向三个相同元素', () => {
-    const grid = gridFromRows(['H O C N', 'H C O H', 'H O N C', 'O N C O']);
-    const result = findMatches(grid);
-    expect(result.runs).toHaveLength(1);
-    expect(result.runs[0].orientation).toBe('v');
-    expect(result.cells).toEqual([{ r: 0, c: 0 }, { r: 1, c: 0 }, { r: 2, c: 0 }]);
-  });
-
-  it('L / T 形交叉匹配的格子只计一次', () => {
-    const grid = gridFromRows(['H C N C H', 'C N O N C', 'N O O O N', 'C N O N C', 'H C N C H']);
-    const result = findMatches(grid);
-    expect(result.runs).toHaveLength(2);
-    expect(result.cells).toHaveLength(5);
-  });
-
-  it('4 连与 5 连会被完整识别', () => {
-    const grid = gridFromRows(['H H H H O', 'O C N C O', 'N O C N C', 'C H O C N', 'O N C O H']);
-    const result = findMatches(grid);
-    expect(result.cells).toHaveLength(4);
-    expect(result.runs[0].cells).toHaveLength(4);
-  });
-
-  it('无三连的棋盘返回空结果', () => {
-    const grid = gridFromRows(['H O C N', 'O C N H', 'C N H O', 'N H O C']);
-    expect(findMatches(grid).cells).toEqual([]);
-  });
-});
-
-describe('交换规则', () => {
-  it('相邻判定与交换', () => {
-    expect(isAdjacent({ r: 1, c: 1 }, { r: 1, c: 2 })).toBe(true);
-    expect(isAdjacent({ r: 1, c: 1 }, { r: 2, c: 1 })).toBe(true);
-    expect(isAdjacent({ r: 1, c: 1 }, { r: 1, c: 1 })).toBe(false);
-    expect(isAdjacent({ r: 1, c: 1 }, { r: 2, c: 2 })).toBe(false);
-
-    const grid = gridFromRows(['H O', 'C N']);
-    swapCells(grid, { r: 0, c: 0 }, { r: 0, c: 1 });
-    expect(grid[0]).toEqual(['O', 'H']);
-  });
-
-  it('wouldSwapCreateMatch 判断交换后能否成三，且不改变原棋盘', () => {
-    const grid = gridFromRows(['H H O H', 'O C N O', 'C N O C', 'N O C N']);
-    const snapshot = grid.map((row) => row.slice());
-
-    expect(wouldSwapCreateMatch(grid, { r: 0, c: 2 }, { r: 0, c: 3 })).toBe(true);
-    expect(grid).toEqual(snapshot);
-
-    // 交换两个相同的 H 不会产生新匹配
-    expect(wouldSwapCreateMatch(grid, { r: 0, c: 0 }, { r: 0, c: 1 })).toBe(false);
-    expect(grid).toEqual(snapshot);
-
-    // 无效交换后回退
-    swapCells(grid, { r: 0, c: 0 }, { r: 0, c: 1 });
-    expect(grid).toEqual(snapshot);
-  });
-});
-
-describe('下落与补充', () => {
-  it('消除后元素向下压实、顶部补充新元素，并给出下落与生成记录', () => {
-    const nullable: NullableGrid = [
-      [null, null, 'O'],
-      [null, 'C', null],
-      ['H', null, null],
-      ['N', 'O', null]
-    ];
-    const result = collapseAndRefill(nullable, seqRng([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]), EL);
-
-    // 每列：col0 原有 N、H；col1 原有 O、C；col2 原有 O。
-    // 下落后：col0 = [H, H, H, N]；col1 = [O, O, C, O]；col2 = [H, C, C, O]
-    expect(result.grid).toEqual([
-      ['H', 'O', 'H'],
-      ['H', 'O', 'C'],
-      ['H', 'C', 'C'],
-      ['N', 'O', 'O']
+  it('collapseAndRefill 保留棋子对象与电荷，填补顶部空位', () => {
+    const grid = makeGrid([
+      ['Zn', 'H2O'],
+      ['.', 'H2O'],
+      ['Zn', 'H2O'],
+      ['.', 'H2O']
     ]);
-
-    // 原有元素（H、C、N、O、C、O 共 6 个）全部保留，且同列相对顺序不变
-    expect(result.spawned).toHaveLength(7);
-    for (const s of result.spawned) expect(EL).toContain(s.symbol);
-
-    expect(result.falls).toEqual(
-      expect.arrayContaining([
-        { from: { r: 1, c: 1 }, to: { r: 2, c: 1 }, symbol: 'C' },
-        { from: { r: 0, c: 2 }, to: { r: 3, c: 2 }, symbol: 'O' }
-      ])
-    );
-    expect(result.falls).toHaveLength(2);
-    // 所有下落源与目标不冲突
-    for (const f of result.falls) {
-      expect(f.to.r).toBeGreaterThan(f.from.r);
-      expect(result.grid[f.to.r][f.to.c]).toBe(f.symbol);
-    }
+    grid[0][0]!.charge = 2;
+    const originalUid = grid[0][0]!.uid;
+    const { spawned } = collapseAndRefill(grid, seededRng(3), ['H', 'O']);
+    expect(grid[2][0]?.uid).toBe(originalUid);
+    expect(grid[2][0]?.charge).toBe(2);
+    expect(grid[3][0]?.species).toBe('Zn');
+    expect(spawned).toHaveLength(2);
+    for (const row of grid) for (const cell of row) expect(cell).not.toBeNull();
   });
 
-  it('没有空洞时不下落也不生成', () => {
-    const grid = gridFromRows(['H O C', 'O C H', 'C H O']);
-    const result = collapseAndRefill(fullBoard(grid), mulberry32(1), EL);
-    expect(result.falls).toEqual([]);
-    expect(result.spawned).toEqual([]);
-    expect(result.grid).toEqual(grid);
+  it('shuffleBoard 重排后依然无初始三连且有有效交换', () => {
+    const grid = inertGrid(8);
+    setCell(grid, 0, 0, 'H');
+    setCell(grid, 0, 1, 'H');
+    setCell(grid, 0, 2, 'H');
+    const shuffled = shuffleBoard(grid, seededRng(11), ['H', 'O', 'H2O'], isMatchable);
+    expect(findMatches(shuffled, isMatchable).cells).toHaveLength(0);
+    expect(hasValidMatchMove(shuffled, isMatchable)).toBe(true);
+    expect(shuffled.flat().filter(Boolean)).toHaveLength(64);
   });
-});
 
-describe('连续匹配（级联）', () => {
-  it('消除后下落的元素会与新补充的元素形成新的匹配并继续消除', () => {
-    // 初始仅第 3 行 c0-c2 有 H H H。
-    // 用固定随机序列控制补充：第一步顶部补 N（形成新的 N N N），第二步补 C / O / N 后不再匹配。
-    const grid = gridFromRows(['H H H O', 'O N C N', 'N C O C', 'C O N O']);
-    const rng = seqRng([0, 0, 0, 0.8, 0.55, 0.1]);
-    const { steps, finalGrid } = resolveCascades(grid, rng, ['N', 'H', 'O', 'C'], 10);
-
-    expect(steps).toHaveLength(2);
-    expect(steps[0].cleared.map((t) => t.symbol)).toEqual(['H', 'H', 'H']);
-    expect(steps[1].cleared.map((t) => t.symbol)).toEqual(['N', 'N', 'N']);
-    expect(steps[1].runs[0].orientation).toBe('h');
-
-    expect(steps[0].grid[0]).toEqual(['N', 'N', 'N', 'O']);
-    expect(finalGrid).toEqual([
-      ['C', 'O', 'N', 'O'],
-      ['O', 'N', 'C', 'N'],
-      ['N', 'C', 'O', 'C'],
-      ['C', 'O', 'N', 'O']
+  it('findMatches 忽略不可匹配的 Cs / 道具', () => {
+    const grid = makeGrid([
+      ['Cs', 'Cs', 'Cs', '.', 'igniter', 'igniter', 'igniter', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.']
     ]);
-    expect(findMatches(finalGrid).cells).toEqual([]);
+    expect(findMatches(grid, isMatchable).cells).toHaveLength(0);
   });
 
-  it('级联次数受 maxSteps 上限保护（异常情况下不会死循环）', () => {
-    const grid = gridFromRows(['H H H O', 'O N C N', 'N C O C', 'C O N O']);
-    const { steps, finalGrid } = resolveCascades(grid, () => 0, ['N', 'H', 'O', 'C'], 5);
-    expect(steps).toHaveLength(5);
-    expect(findMatches(finalGrid).cells.length).toBeGreaterThan(0);
-  });
-
-  it('没有匹配时步骤为空且棋盘不变', () => {
-    const grid = gridFromRows(['H O C N', 'O C N H', 'C N H O', 'N H O C']);
-    const { steps, finalGrid } = resolveCascades(grid, mulberry32(3), EL);
-    expect(steps).toEqual([]);
-    expect(finalGrid).toEqual(grid);
-  });
-
-  it('消除步数越多连击倍率越高，长连线有额外加分', () => {
-    const grid = gridFromRows(['H H H O', 'O N C N', 'N C O C', 'C O N O']);
-    const { steps } = resolveCascades(grid, seqRng([0, 0, 0, 0.8, 0.55, 0.1]), ['N', 'H', 'O', 'C'], 10);
-    expect(scoreCascadeStep(steps[0], 0)).toBe(30);
-    expect(scoreCascadeStep(steps[1], 1)).toBe(45);
-    expect(scoreCascadeStep(steps[1], 2)).toBe(60);
-
-    const fourRun = { ...steps[0], cleared: [...steps[0].cleared, { r: 0, c: 3, symbol: 'H' }], runs: [{ orientation: 'h' as const, symbol: 'H', cells: [{ r: 0, c: 0 }, { r: 0, c: 1 }, { r: 0, c: 2 }, { r: 0, c: 3 }] }] };
-    expect(scoreCascadeStep(fourRun, 0)).toBe(50);
+  it('快照是只读副本：修改棋盘不影响已生成快照', () => {
+    const grid = inertGrid(4);
+    const snap = snapshotGrid(grid);
+    setCell(grid, 0, 0, 'H2');
+    expect(snap[0][0]?.species).toBe('NaCl');
   });
 });
 
-describe('死局检测与洗牌', () => {
-  const dead = gridFromRows(['A A B B', 'A A B B', 'C C D D', 'C C D D']);
+describe('MatchSystem + MoleculeSystem：原子守恒与匹配消除', () => {
+  const env = new EnvironmentSystem(8);
 
-  it('没有任何有效交换的棋盘被识别为死局', () => {
-    expect(findMatches(dead).cells).toEqual([]);
-    expect(hasValidMove(dead)).toBe(false);
+  it('3 个 O 匹配 → 末端生成 O₂，剩余 1 个 O 留在棋盘，原子守恒', () => {
+    const grid = inertGrid(8);
+    setCell(grid, 2, 1, 'O');
+    setCell(grid, 2, 2, 'O');
+    setCell(grid, 2, 3, 'O');
+    const before = countAtoms(grid, compositionOf);
+    const res = resolveMatches(grid, engine, env, pH(2, 3), 0);
+    expect(res.groups).toHaveLength(1);
+    expect(res.produced.O2).toBe(1);
+    expect(grid[2][3]?.species).toBe('O2');
+    expect(grid[2][2]?.species).toBe('O');
+    expect(grid[2][1]).toBeNull();
+    expect(res.cleared).toEqual([{ species: 'O', pos: pH(2, 1) }]);
+    expect(res.score).toBe(120);
+    expect(res.effects.some((e) => e.type === 'bond')).toBe(true);
+    expect(countAtoms(grid, compositionOf)).toEqual(before);
   });
 
-  it('存在有效交换的棋盘不被判定为死局', () => {
-    const alive = gridFromRows(['H H O H', 'O C N O', 'C N O C', 'N O C N']);
-    expect(hasValidMove(alive)).toBe(true);
+  it('4 个 O 匹配 → 2 个 O₂，没有剩余原子', () => {
+    const grid = inertGrid(8);
+    for (let c = 1; c <= 4; c += 1) setCell(grid, 2, c, 'O');
+    const before = countAtoms(grid, compositionOf);
+    const res = resolveMatches(grid, engine, env, pH(2, 4), 0);
+    expect(res.produced.O2).toBe(2);
+    expect(grid[2][4]?.species).toBe('O2');
+    expect(grid[2][3]?.species).toBe('O2');
+    expect(grid[2][2]).toBeNull();
+    expect(grid[2][1]).toBeNull();
+    expect(res.groups[0].productCount).toBe(2);
+    expect(res.groups[0].leftover).toBe(0);
+    expect(countAtoms(grid, compositionOf)).toEqual(before);
   });
 
-  it('洗牌后无三连且保证有解', () => {
-    const shuffled = shuffleBoard(dead, mulberry32(7), ['A', 'B', 'C', 'D']);
-    expect(shuffled).toHaveLength(4);
-    expect(shuffled.every((row) => row.length === 4)).toBe(true);
-    expect(findMatches(shuffled).cells).toEqual([]);
-    expect(hasValidMove(shuffled)).toBe(true);
-    const count = (g: string[][]) => g.flat().sort().join('');
-    expect(count(shuffled)).toBe(count(dead));
+  it('5 个 N 在 L 形连成一组 → 2 个 N₂ + 1 个 N 剩余，原子守恒', () => {
+    const grid = inertGrid(8);
+    setCell(grid, 2, 2, 'N');
+    setCell(grid, 2, 3, 'N');
+    setCell(grid, 2, 4, 'N');
+    setCell(grid, 3, 3, 'N');
+    setCell(grid, 4, 3, 'N');
+    const groups = findMatchGroups(grid, isMatchable);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toHaveLength(5);
+    const before = countAtoms(grid, compositionOf);
+    const res = resolveMatches(grid, engine, env, pH(3, 3), 0);
+    expect(res.produced.N2).toBe(2);
+    expect(grid.flat().filter((c) => c?.species === 'N')).toHaveLength(1);
+    expect(countAtoms(grid, compositionOf)).toEqual(before);
   });
-});
 
-describe('随机对局压力测试（棋盘始终可玩）', () => {
-  it('3 个种子各模拟 40 步：每步都能消除、棋盘保持完整且结算后无残留三连', () => {
-    for (const seed of [11, 2024, 98765]) {
-      let grid = createBoard(mulberry32(seed), EL6);
-      const rng = mulberry32(seed + 1);
-      for (let move = 0; move < 40; move += 1) {
-        if (!hasValidMove(grid)) grid = shuffleBoard(grid, rng, EL6);
-        expect(hasValidMove(grid)).toBe(true);
+  it('3 个 H 匹配 → 1 个 H₂ + 1 个 H 剩余；同样遵守原子守恒', () => {
+    const grid = inertGrid(8);
+    setCell(grid, 1, 1, 'H');
+    setCell(grid, 1, 2, 'H');
+    setCell(grid, 1, 3, 'H');
+    const before = countAtoms(grid, compositionOf);
+    const res = resolveMatches(grid, engine, env, pH(1, 3), 0);
+    expect(res.produced.H2).toBe(1);
+    expect(grid[1][3]?.species).toBe('H2');
+    expect(grid[1][2]?.species).toBe('H');
+    expect(countAtoms(grid, compositionOf)).toEqual(before);
+  });
 
-        // 寻找一步有效交换
-        let found: { r1: number; c1: number; r2: number; c2: number } | null = null;
-        for (let r = 0; r < 8 && !found; r += 1) {
-          for (let c = 0; c < 8 && !found; c += 1) {
-            if (c + 1 < 8 && wouldSwapCreateMatch(grid, { r, c }, { r, c: c + 1 })) {
-              found = { r1: r, c1: c, r2: r, c2: c + 1 };
-            } else if (r + 1 < 8 && wouldSwapCreateMatch(grid, { r, c }, { r: r + 1, c })) {
-              found = { r1: r, c1: c, r2: r + 1, c2: c };
-            }
-          }
-        }
-        expect(found).not.toBeNull();
-        const working = grid.map((row) => row.slice());
-        swapCells(working, { r: found!.r1, c: found!.c1 }, { r: found!.r2, c: found!.c2 });
-        const { steps, finalGrid } = resolveCascades(working, rng, EL6);
-        expect(steps.length).toBeGreaterThanOrEqual(1);
-        expect(steps[0].cleared.length).toBeGreaterThanOrEqual(3);
-        expect(finalGrid).toHaveLength(8);
-        for (const row of finalGrid) {
-          expect(row).toHaveLength(8);
-          for (const cell of row) expect(EL6).toContain(cell);
-        }
-        expect(findMatches(finalGrid).cells).toEqual([]);
-        grid = finalGrid;
-      }
-    }
+  it('3 个 H₂O 匹配 → 整组清除，不产生新物质，得分并计入 cleared', () => {
+    const grid = inertGrid(8);
+    setCell(grid, 3, 1, 'H2O');
+    setCell(grid, 3, 2, 'H2O');
+    setCell(grid, 3, 3, 'H2O');
+    const res = resolveMatches(grid, engine, env, pH(3, 3), 0);
+    expect(res.produced).toEqual({});
+    expect(res.cleared).toHaveLength(3);
+    expect(res.cleared.every((c) => c.species === 'H2O')).toBe(true);
+    expect(grid[3][1]).toBeNull();
+    expect(grid[3][2]).toBeNull();
+    expect(grid[3][3]).toBeNull();
+    expect(res.score).toBe(90);
+    expect(res.groups[0].productSpecies).toBeUndefined();
+  });
+
+  it('3 个 C 匹配：不生成分子，但释放热量并清除', () => {
+    const grid = inertGrid(8);
+    setCell(grid, 4, 2, 'C');
+    setCell(grid, 4, 3, 'C');
+    setCell(grid, 4, 4, 'C');
+    const beforeTemp = env.tempAt(pH(4, 4));
+    const res = resolveMatches(grid, engine, env, pH(4, 4), 0);
+    expect(res.produced).toEqual({});
+    expect(res.cleared).toHaveLength(3);
+    expect(env.tempAt(pH(4, 4))).toBe(beforeTemp + 45);
+    expect(res.groups[0].heat).toBe(45);
+  });
+
+  it('3 个 Na 匹配：向相邻导体（Zn）注入 1 层电荷，绝缘体不受影响', () => {
+    const grid = inertGrid(8);
+    setCell(grid, 4, 2, 'Na');
+    setCell(grid, 4, 3, 'Na');
+    setCell(grid, 4, 4, 'Na');
+    setCell(grid, 5, 4, 'Zn');
+    setCell(grid, 3, 4, 'CO2');
+    resolveMatches(grid, engine, env, pH(4, 4), 0);
+    expect(grid[5][4]?.charge).toBe(1);
+    expect(grid[3][4]?.charge).toBe(0);
+  });
+
+  it('连击倍率：第二次匹配得分 ×1.5', () => {
+    const grid = inertGrid(8);
+    setCell(grid, 3, 1, 'H2O');
+    setCell(grid, 3, 2, 'H2O');
+    setCell(grid, 3, 3, 'H2O');
+    const first = resolveMatches(grid, engine, env, pH(3, 3), 0);
+    setCell(grid, 5, 1, 'H2O');
+    setCell(grid, 5, 2, 'H2O');
+    setCell(grid, 5, 3, 'H2O');
+    const second = resolveMatches(grid, engine, env, pH(5, 3), 1);
+    expect(second.score).toBe(Math.round(first.score * 1.5));
   });
 });

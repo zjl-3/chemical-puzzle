@@ -1,7 +1,7 @@
 /** 主菜单 / 关卡选择 / 化学图鉴 三个页面（DOM 渲染 + 事件绑定）。 */
 import type { App } from './App';
-import { LEVELS, TOTAL_LEVELS } from '../data/levels';
-import { SUBSTANCES } from '../data/substances';
+import { LEVELS, STAGES, TOTAL_LEVELS, stageLevels } from '../data/levels';
+import { SUBSTANCES, SUBSTANCE_MAP } from '../data/substances';
 import { clearedLevels, totalStars } from '../core/progress';
 import { describeGoal } from '../core/goals';
 import { starsInline } from './Modals';
@@ -13,7 +13,7 @@ import type { SpeciesCategory } from '../core/chemistry/types';
 // ---------------------------------------------------------------------------
 
 function moleculeSvg(): string {
-  const nodes: Array<{ x: number; y: number; label: string; color: string; r?: number }> = [
+  const nodes: Array<{ x: number; y: number; label: string; color: string }> = [
     { x: 160, y: 58, label: 'O', color: '#fb7185' },
     { x: 248, y: 108, label: 'H', color: '#38bdf8' },
     { x: 248, y: 208, label: 'C', color: '#9aa8bd' },
@@ -47,7 +47,7 @@ function moleculeSvg(): string {
       </g>
       <g class="mol-center">
         <text x="160" y="152" class="mol-formula">H₂O</text>
-        <text x="160" y="180" class="mol-sub">AUTO · REACTION</text>
+        <text x="160" y="180" class="mol-sub">CHAIN REACTION</text>
       </g>
       ${nodes
         .map(
@@ -79,10 +79,10 @@ export function renderMenu(app: App, root: HTMLElement): void {
       <div class="menu-molecule">${moleculeSvg()}</div>
       <main class="menu-wrap">
         <div class="menu-hero">
-          <span class="eyebrow menu-eyebrow">${icon('flask', 14)} CHEMISTRY · REACTION LAB</span>
+          <span class="eyebrow menu-eyebrow">${icon('atom', 15)} CHEMISTRY · CHAIN REACTION</span>
           <h1 class="menu-title">化学<span>消消乐</span></h1>
-          <p class="menu-sub">消除元素 · 触发反应 · 合成物质</p>
-          <p class="menu-desc">在 8×8 元素棋盘中收集原子资源，用真实的化学反应把它们变成新物质。从氢气燃烧到工业合成氨，完成十个实验关卡，点亮你的化学图鉴。</p>
+          <p class="menu-sub">消除原子 · 聚合分子 · 触发反应 · 连锁爆发</p>
+          <p class="menu-desc">这不是套着化学皮肤的三消：原子、分子、酸碱、金属与电荷都直接作为棋盘实体存在。交换棋子让物质按真实化学计量发生反应，利用放热、爆炸、电链与核冲击，在同一个 8×8 棋盘上制造属于你的化学反应链。</p>
         </div>
         <nav class="menu-actions" aria-label="主菜单">
           <button class="btn btn-primary btn-lg menu-btn menu-btn-main" data-menu="start">
@@ -99,8 +99,8 @@ export function renderMenu(app: App, root: HTMLElement): void {
           </button>
         </nav>
         <footer class="menu-stats">
-          <div class="menu-stat"><b>${cleared}<span>/10</span></b><em>已通关卡</em></div>
-          <div class="menu-stat"><b>${stars}<span>/30</span></b><em>累计星级</em></div>
+          <div class="menu-stat"><b>${cleared}<span>/${TOTAL_LEVELS}</span></b><em>已通关卡</em></div>
+          <div class="menu-stat"><b>${stars}<span>/${TOTAL_LEVELS * 3}</span></b><em>累计星级</em></div>
           <div class="menu-stat"><b>${unlocked}<span>/${SUBSTANCES.length}</span></b><em>图鉴物质</em></div>
         </footer>
       </main>
@@ -137,39 +137,59 @@ export function renderLevels(app: App, root: HTMLElement): void {
   const stars = totalStars(app.save, TOTAL_LEVELS);
   const cleared = clearedLevels(app.save, TOTAL_LEVELS);
 
-  const cards = LEVELS.map((level) => {
-    const unlocked = level.id <= app.save.unlockedLevel;
-    const record = app.save.levels[String(level.id)];
-    const isCleared = record?.cleared ?? false;
-    const goalText = level.goals.map((g) => describeGoal(g, app.engine)).join(' · ');
-
-    return `
-      <button class="level-card ${unlocked ? '' : 'locked'} ${isCleared ? 'cleared' : ''}" data-level="${level.id}" style="--delay:${(level.id - 1) * 45}ms" ${unlocked ? '' : 'aria-disabled="true"'}>
-        <div class="level-top">
-          <span class="level-num">${String(level.id).padStart(2, '0')}</span>
-          <span class="level-tag">${escapeHtml(level.tag)}</span>
-          <span class="level-state">${unlocked ? (isCleared ? starsInline(record?.stars ?? 0) : icon('play', 15)) : icon('lock', 15)}</span>
-        </div>
-        <h3 class="level-name">${escapeHtml(level.name)}</h3>
-        <p class="level-en">${escapeHtml(level.nameEn)}</p>
-        <p class="level-goal-line">${icon('flask', 13)}<span>${escapeHtml(goalText)}</span></p>
-        <div class="level-foot">
-          <span>${level.moves} 步</span>
-          <span>${level.elements.length} 种元素</span>
-          <span>${isCleared && record ? `最佳 ${record.bestScore}` : unlocked ? '尚未通关' : `完成第 ${level.id - 1} 关解锁`}</span>
-        </div>
-      </button>`;
-  }).join('');
+  const sections = Object.keys(STAGES)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .map((stage) => {
+      const meta = STAGES[stage];
+      const levels = stageLevels(stage);
+      const cards = levels
+        .map((level) => {
+          const unlocked = level.id <= app.save.unlockedLevel;
+          const record = app.save.levels[String(level.id)];
+          const isCleared = record?.cleared ?? false;
+          const goalText = level.goals.map((g) => describeGoal(g, app.engine)).join(' · ');
+          const matchableKinds = new Set(level.pool.filter((id) => SUBSTANCE_MAP[id]?.matchable));
+          return `
+            <button class="level-card ${unlocked ? '' : 'locked'} ${isCleared ? 'cleared' : ''}" data-level="${level.id}" style="--delay:${(level.id - 1) * 40}ms" ${unlocked ? '' : 'aria-disabled="true"'}>
+              <div class="level-top">
+                <span class="level-num">${String(level.id).padStart(2, '0')}</span>
+                <span class="level-tag">${escapeHtml(level.tag)}</span>
+                <span class="level-state">${unlocked ? (isCleared ? starsInline(record?.stars ?? 0) : icon('play', 15)) : icon('lock', 15)}</span>
+              </div>
+              <h3 class="level-name">${escapeHtml(level.name)}</h3>
+              <p class="level-en">${escapeHtml(level.nameEn)}</p>
+              <p class="level-goal-line">${icon('flask', 13)}<span>${escapeHtml(goalText)}</span></p>
+              <div class="level-foot">
+                <span>${level.moves} 步</span>
+                <span>${matchableKinds.size} 种可匹配物质</span>
+                <span>${level.allowedReactions.length} 条反应</span>
+                <span>${isCleared && record ? `最佳 ${record.bestScore}` : unlocked ? '尚未通关' : `完成第 ${level.id - 1} 关解锁`}</span>
+              </div>
+            </button>`;
+        })
+        .join('');
+      return `
+        <section class="stage-section">
+          <div class="stage-head">
+            <span class="stage-index">阶段 ${stage}</span>
+            <h3>${escapeHtml(meta.name)}</h3>
+            <span class="stage-en">${escapeHtml(meta.nameEn)}</span>
+          </div>
+          <div class="levels-grid">${cards}</div>
+        </section>`;
+    })
+    .join('');
 
   root.innerHTML = `
     <header class="topbar">
       <button class="icon-btn" data-nav="menu" aria-label="返回主菜单">${icon('arrowLeft', 20)}</button>
       <div class="topbar-title">
-        <span class="eyebrow">EXPERIMENT DIRECTORY</span>
+        <span class="eyebrow">REACTION DIRECTORY</span>
         <h2>选择实验关卡</h2>
       </div>
       <div class="topbar-meta">
-        <span class="pill">${icon('star', 13)} ${stars} / 30</span>
+        <span class="pill">${icon('star', 13)} ${stars} / ${TOTAL_LEVELS * 3}</span>
         <span class="pill">通关 ${cleared} / ${TOTAL_LEVELS}</span>
       </div>
     </header>
@@ -178,9 +198,9 @@ export function renderLevels(app: App, root: HTMLElement): void {
         <span>${icon('check', 13)} 通关</span>
         <span>${icon('star', 13)} 通关时剩余步数达标</span>
         <span>${icon('spark', 13)} 完成额外挑战</span>
-        <span class="legend-note">达成全部三项即三星通关；每关目标都会在棋盘右侧实时显示。</span>
+        <span class="legend-note">五个阶段逐步解锁新物质与反应：原子成键 → 金属与盐 → 酸碱中和 → 电子转移与电链 → 铯与核反应。</span>
       </p>
-      <div class="levels-grid">${cards}</div>
+      ${sections}
     </main>`;
 
   root.querySelector<HTMLElement>('[data-nav="menu"]')?.addEventListener('click', () => {
@@ -213,6 +233,7 @@ const CATEGORY_TABS: Array<{ id: CodexTab; label: string }> = [
   { id: 'molecule', label: '简单分子' },
   { id: 'compound', label: '化合物' },
   { id: 'catalyst', label: '催化剂' },
+  { id: 'special', label: '特殊道具' },
   { id: 'types', label: '反应类型' }
 ];
 
@@ -223,17 +244,28 @@ function codexCardsHtml(app: App, tab: CodexTab): string {
     .map((s) => {
       const unlocked = app.codexSet.has(s.id);
       const relatedCount = app.engine.getRelatedReactions(s.id).length;
+      const hint =
+        s.category === 'element'
+          ? s.bond
+            ? `成键 → ${SUBSTANCE_MAP[s.bond.product]?.displayFormula ?? s.bond.product}`
+            : '匹配释放能量 / 电荷'
+          : s.category === 'special' || s.category === 'catalyst'
+          ? '特殊规则道具'
+          : s.matchable
+          ? '可参与三消'
+          : '不可匹配';
+      const emblemClass = s.displayFormula.length > 4 ? 'codex-emblem codex-emblem-sm' : 'codex-emblem';
       return `
         <button class="codex-card ${unlocked ? '' : 'locked'}" data-codex-id="${s.id}" style="--accent:${unlocked ? s.accent : '#3b4a5f'}" aria-label="${unlocked ? `${escapeHtml(s.nameZh)} ${escapeHtml(s.displayFormula)}` : '未解锁物质'}">
-          <div class="codex-emblem">${unlocked ? escapeHtml(s.displayFormula) : '?'}</div>
+          <div class="${emblemClass}">${unlocked ? escapeHtml(s.displayFormula) : '?'}</div>
           <div class="codex-meta">
             <h3>${unlocked ? escapeHtml(s.nameZh) : '未解锁物质'}</h3>
             <p class="codex-en">${unlocked ? escapeHtml(s.nameEn) : '???'}</p>
             <div class="codex-tags">
               <span class="chip chip-xs">${CATEGORY_NAME[s.category]}</span>
-              ${unlocked ? `<span class="codex-mass">${s.molarMass} g/mol</span>` : '<span class="codex-mass">合成后解锁</span>'}
+              ${unlocked && s.molarMass > 0 ? `<span class="codex-mass">${s.molarMass} g/mol</span>` : ''}
             </div>
-            ${unlocked ? `<p class="codex-related">${icon('flask', 12)} 相关反应 ${relatedCount} 条</p>` : `<p class="codex-summary-hint">${escapeHtml(s.category === 'element' ? '基础元素' : s.category === 'catalyst' ? '实验催化剂' : '等待第一次合成')}</p>`}
+            ${unlocked ? `<p class="codex-related">${icon('flask', 12)} ${relatedCount > 0 ? `相关反应 ${relatedCount} 条` : escapeHtml(hint)}</p>` : `<p class="codex-summary-hint">${s.category === 'element' ? '基础元素' : s.category === 'special' || s.category === 'catalyst' ? '在对应关卡中遇见后解锁' : '等待第一次合成'}</p>`}
           </div>
           <span class="codex-arrow">${unlocked ? icon('chevronRight', 18) : icon('lock', 15)}</span>
         </button>`;
@@ -254,7 +286,11 @@ function codexTypesHtml(app: App): string {
           <p class="type-desc">${escapeHtml(t.description)}</p>
           <div class="type-related">
             <span class="type-related-label">收录反应</span>
-            ${related.map((r) => `<span class="type-reaction" title="${escapeHtml(r.nameZh)}">${escapeHtml(r.equation)}</span>`).join('')}
+            ${
+              related.length
+                ? related.map((r) => `<span class="type-reaction" title="${escapeHtml(r.nameZh)}">${escapeHtml(r.equation)}</span>`).join('')
+                : '<span class="muted">本作未单独收录</span>'
+            }
           </div>
         </article>`;
     })
@@ -290,7 +326,7 @@ export function renderCodex(app: App, root: HTMLElement): void {
       </header>
       <main class="codex-wrap">
         <div class="codex-intro">
-          <p>消除与合成过程中发现的物质都会收录于此。点击已解锁的卡片，查看摩尔质量、分子结构、基础性质与相关反应；未解锁的物质会在第一次合成后点亮。</p>
+          <p>在棋盘上生成、反应或遇见过的物质都会收录于此。点击已解锁卡片可查看摩尔质量、微观结构、导电性、酸碱性、成键规则与相关反应；未解锁条目会在第一次合成或关卡中解锁。</p>
           <div class="codex-progress" aria-label="图鉴完成度 ${pct}%"><i style="width:${pct}%"></i></div>
         </div>
         <div class="codex-tabs" role="tablist">${tabsHtml}</div>
@@ -313,7 +349,7 @@ export function renderCodex(app: App, root: HTMLElement): void {
         const id = btn.dataset.codexId ?? '';
         if (!app.codexSet.has(id)) {
           app.audio.play('invalid');
-          app.toast('尚未解锁：先在棋盘与实验台中合成这种物质吧');
+          app.toast('尚未解锁：先在对应关卡中合成或遇见这种物质吧');
           return;
         }
         app.audio.play('click');

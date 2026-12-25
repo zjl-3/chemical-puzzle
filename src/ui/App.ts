@@ -3,11 +3,9 @@
  * 规则逻辑全部位于 core/ 与 data/；界面状态由各 View 管理。
  */
 import { createChemistryEngine } from '../data/index';
-import { DEFAULT_UNLOCKED_CODEX, SUBSTANCES, SUBSTANCE_MAP } from '../data/substances';
+import { DEFAULT_UNLOCKED_CODEX, SUBSTANCES } from '../data/substances';
 import { LEVEL_MAP, TOTAL_LEVELS } from '../data/levels';
-import { Inventory } from '../core/inventory';
-import { GameController } from '../core/game/GameController';
-import type { ReactionEvent } from '../core/chemistry/engine';
+import { GameController, type MoveResult } from '../core/game/GameController';
 import {
   SAVE_KEY,
   clearSave,
@@ -21,12 +19,11 @@ import {
 } from '../core/progress';
 import { AudioManager } from '../audio/AudioManager';
 import { GameView } from './GameView';
-import { LabView } from './LabView';
 import { renderCodex, renderLevels, renderMenu } from './Screens';
 import * as Modals from './Modals';
 import { escapeHtml } from './format';
 
-export type ScreenName = 'menu' | 'levels' | 'game' | 'codex' | 'lab';
+export type ScreenName = 'menu' | 'levels' | 'game' | 'codex';
 
 interface ModalState {
   dismissible: boolean;
@@ -71,13 +68,11 @@ function resolveStorage(): { storage: StorageLike; persistent: boolean } {
 export class App {
   readonly engine = createChemistryEngine();
   save: SaveData;
-  inventory: Inventory;
   readonly codexSet = new Set<string>();
   readonly audio: AudioManager;
 
   session: GameController | null = null;
   gameView: GameView | null = null;
-  labView: LabView | null = null;
   currentScreen: ScreenName | 'none' = 'none';
 
   private readonly storage: StorageLike;
@@ -86,7 +81,6 @@ export class App {
     menu: HTMLElement;
     levels: HTMLElement;
     game: HTMLElement;
-    lab: HTMLElement;
     codex: HTMLElement;
     modal: HTMLElement;
     toast: HTMLElement;
@@ -108,7 +102,6 @@ export class App {
       menu: byId('screen-menu'),
       levels: byId('screen-levels'),
       game: byId('screen-game'),
-      lab: byId('screen-lab'),
       codex: byId('screen-codex'),
       modal: byId('modal-root'),
       toast: byId('toast-root'),
@@ -127,7 +120,6 @@ export class App {
     };
     const loaded = loadSave(this.storage, loadOpts);
     this.save = loaded.save;
-    this.inventory = new Inventory(SUBSTANCES, this.save.inventory);
     for (const id of this.save.codex) this.codexSet.add(id);
     this.syncCodexArray();
 
@@ -137,7 +129,7 @@ export class App {
     if (loaded.recovered) {
       this.bootToasts.push({ text: '存档读取异常，已恢复为初始进度（原数据已备份）', kind: 'error' });
     } else if (loaded.migrated) {
-      this.bootToasts.push({ text: '已自动迁移旧版本存档', kind: 'info' });
+      this.bootToasts.push({ text: '已自动迁移旧版本存档（实验台版本进度已保留关卡与图鉴）', kind: 'info' });
     }
     if (!this.persistent) {
       this.bootToasts.push({ text: '浏览器本地存储不可用，本次进度仅在当前会话有效', kind: 'error' });
@@ -170,15 +162,10 @@ export class App {
 
   private applyScreenVisibility(active: ScreenName): void {
     this.currentScreen = active;
-    const screens: Array<[ScreenName | 'codex', HTMLElement]> = [
-      ['menu', this.els.menu],
-      ['levels', this.els.levels],
-      ['codex', this.els.codex]
-    ];
-    for (const [name, el] of screens) el.classList.toggle('active', active === name);
-    // 实验台是全屏覆盖层：游戏棋盘保持挂载在下方（场景已暂停），避免 Phaser 尺寸被重置
-    this.els.game.classList.toggle('active', active === 'game' || active === 'lab');
-    this.els.lab.classList.toggle('active', active === 'lab');
+    this.els.menu.classList.toggle('active', active === 'menu');
+    this.els.levels.classList.toggle('active', active === 'levels');
+    this.els.codex.classList.toggle('active', active === 'codex');
+    this.els.game.classList.toggle('active', active === 'game');
     window.scrollTo(0, 0);
   }
 
@@ -186,10 +173,6 @@ export class App {
     if (this.outcomeTimer !== null) {
       window.clearTimeout(this.outcomeTimer);
       this.outcomeTimer = null;
-    }
-    if (this.labView) {
-      this.labView.dispose();
-      this.labView = null;
     }
     if (this.gameView) {
       this.gameView.dispose();
@@ -230,46 +213,18 @@ export class App {
     }
     if (this.modalOpen) this.closeModal();
     this.disposePlay();
-    this.ensureFeForLevel(levelId);
 
-    this.session = new GameController(level, this.inventory, this.engine);
+    this.session = new GameController(level, this.engine);
     this.sessionResultShown = false;
     this.sessionUnlocks = [];
     this.save.lastLevel = levelId;
     this.save.unlockedLevel = Math.max(this.save.unlockedLevel, levelId);
+    // 本关棋盘上会出现的物质视为已遇见（图鉴可点击查看）
+    this.unlockSpecies([...new Set([...level.pool, ...Object.keys(level.seeds)])]);
     this.persist();
 
     this.applyScreenVisibility('game');
     this.gameView = new GameView(this, this.session);
-  }
-
-  /** 第 10 关需要铁催化剂；若玩家因旧进度 / 存档异常而缺少 Fe，则在进入时补发，避免卡关 */
-  private ensureFeForLevel(levelId: number): void {
-    if (levelId === 10 && this.inventory.count('Fe') < 1) {
-      this.inventory.add('Fe', 1);
-      const added = this.unlockSpecies(['Fe']);
-      if (added.length) {
-        this.toast('铁催化剂 Fe 已放入试剂架（可在实验台条件区启用）', 'unlock');
-      }
-    }
-  }
-
-  openLab(): void {
-    if (!this.session || !this.gameView || this.session.outcome !== 'playing') return;
-    if (this.labView) return;
-    this.gameView.setOverlay(true);
-    this.applyScreenVisibility('lab');
-    this.audio.play('lab');
-    this.labView = new LabView(this, this.session);
-  }
-
-  closeLab(): void {
-    if (!this.labView) return;
-    this.labView.dispose();
-    this.labView = null;
-    this.applyScreenVisibility('game');
-    this.gameView?.setOverlay(false);
-    this.gameView?.refreshHud();
   }
 
   // -------------------------------------------------------------------------
@@ -280,11 +235,11 @@ export class App {
     this.save.codex = SUBSTANCES.filter((s) => this.codexSet.has(s.id)).map((s) => s.id);
   }
 
-  /** 解锁图鉴条目，返回本次新解锁的 id 列表（不播放音效 / 提示，由调用方决定） */
+  /** 解锁图鉴条目，返回本次新解锁的 id 列表 */
   unlockSpecies(ids: string[]): string[] {
     const added: string[] = [];
     for (const id of ids) {
-      if (SUBSTANCE_MAP[id] && !this.codexSet.has(id)) {
+      if (SUBSTANCES.some((s) => s.id === id) && !this.codexSet.has(id)) {
         this.codexSet.add(id);
         added.push(id);
       }
@@ -294,7 +249,6 @@ export class App {
   }
 
   persist(): void {
-    this.save.inventory = this.inventory.snapshot();
     this.syncCodexArray();
     this.save.settings.sound = this.audio.isEnabled;
     this.save.updatedAt = Date.now();
@@ -320,7 +274,6 @@ export class App {
       /* ignore */
     }
     this.save = createDefaultSave({ defaultCodex: DEFAULT_UNLOCKED_CODEX });
-    this.inventory = new Inventory(SUBSTANCES);
     this.codexSet.clear();
     for (const id of DEFAULT_UNLOCKED_CODEX) this.codexSet.add(id);
     this.syncCodexArray();
@@ -332,38 +285,36 @@ export class App {
   }
 
   // -------------------------------------------------------------------------
-  // 反应处理（棋盘自动反应与实验台共用）
+  // 一次交换结算后的统一处理（图鉴解锁 / 横幅 / 存档 / 结果检查）
   // -------------------------------------------------------------------------
 
-  /**
-   * 统一处理一次反应结算：解锁图鉴、播放音效与横幅、弹出提示、保存、并检查关卡结果。
-   * 返回本次新解锁的物质 id。
-   */
-  onSessionReactions(events: ReactionEvent[], chainBonus: number): { newUnlocks: string[] } {
-    const produced = new Set<string>();
-    for (const ev of events) for (const id of Object.keys(ev.produced)) produced.add(id);
-    const newUnlocks = this.unlockSpecies([...produced]);
+  onMoveResolved(result: MoveResult, controller: GameController): void {
+    if (this.session !== controller) return;
+
+    const producedIds = Object.keys(result.produced).filter((id) => result.produced[id] > 0);
+    const newUnlocks = this.unlockSpecies(producedIds);
     if (newUnlocks.length) this.sessionUnlocks.push(...newUnlocks);
 
-    if (events.length) {
-      const hasChain = events.some((e) => e.chained);
-      this.audio.play(hasChain ? 'chain' : 'reaction');
-      this.enqueueReactionBanners(events, chainBonus);
+    const newReactionCount =
+      result.reactionRecords.length + result.stats.nuclearFission + result.stats.nuclearFusion + result.stats.electricChains;
+    this.save.totalReactions += newReactionCount;
+
+    if (result.reactionRecords.length || result.stats.electricChains || result.stats.nuclearFission + result.stats.nuclearFusion) {
+      this.enqueueReactionBanners(result);
     }
     if (newUnlocks.length) {
       const names = newUnlocks.map((id) => {
-        const s = SUBSTANCE_MAP[id];
+        const s = SUBSTANCES.find((x) => x.id === id);
         return s ? `${s.displayFormula} ${s.nameZh}` : id;
       });
       window.setTimeout(() => {
         if (this.audio.isEnabled) this.audio.play('unlock');
         this.toast(`图鉴新收录：${names.join('、')}`, 'unlock');
-      }, 240);
+      }, 260);
     }
 
     this.persist();
     this.scheduleOutcomeCheck();
-    return { newUnlocks };
   }
 
   private scheduleOutcomeCheck(): void {
@@ -374,7 +325,7 @@ export class App {
       this.outcomeTimer = null;
       if (this.session !== session || session.outcome === 'playing' || this.sessionResultShown) return;
       this.showResult();
-    }, 900);
+    }, 950);
   }
 
   // -------------------------------------------------------------------------
@@ -390,7 +341,6 @@ export class App {
     const extras: Modals.ResultExtras = {
       nextLevel: null,
       newlyUnlocked: [],
-      catalystUnlocked: null,
       isNewBest: false
     };
 
@@ -399,18 +349,6 @@ export class App {
       const record = recordLevelClear(this.save, level.id, controller.stars, controller.score, TOTAL_LEVELS);
       extras.nextLevel = record.nextLevel;
       extras.isNewBest = record.newBest;
-
-      if (level.unlockCatalyst) {
-        const cat = level.unlockCatalyst;
-        let granted = false;
-        if (this.inventory.count(cat) === 0) {
-          this.inventory.add(cat, 1);
-          granted = true;
-        }
-        const added = this.unlockSpecies([cat]);
-        if (added.length) this.sessionUnlocks.push(...added);
-        if (granted) extras.catalystUnlocked = cat;
-      }
       extras.newlyUnlocked = [...this.sessionUnlocks];
       this.audio.play('levelComplete');
       this.persist();
@@ -511,6 +449,12 @@ export class App {
     );
   }
 
+  showReactionsModal(controller: GameController): void {
+    if (this.session !== controller) return;
+    const html = Modals.reactionsModalHtml(this, controller);
+    this.bindModalActions(html, {}, { dismissible: true, className: 'reactions-modal' });
+  }
+
   showSettingsModal(): void {
     this.resetConfirmArmed = false;
     const render = () => {
@@ -568,31 +512,57 @@ export class App {
     window.setTimeout(() => {
       el.classList.remove('show');
       window.setTimeout(() => el.remove(), 260);
-    }, 3000);
+    }, 3200);
     while (root.children.length > 3) root.firstElementChild?.remove();
   }
 
-  private enqueueReactionBanners(events: ReactionEvent[], chainBonus: number): void {
-    for (const ev of events) {
-      const r = this.engine.getReaction(ev.reactionId);
-      if (!r) continue;
-      const tag = ev.round > 1 ? `连锁 ${ev.round}` : '反应触发';
+  private enqueueReactionBanners(result: MoveResult): void {
+    for (const rec of result.reactionRecords) {
+      const tag = rec.round > 1 ? `连锁 ${rec.round}` : '反应触发';
       const html = `
-        <div class="banner-card ${ev.chained ? 'chained' : ''}">
+        <div class="banner-card ${rec.chained ? 'chained' : ''}">
           <span class="banner-tag">${tag}</span>
-          <span class="banner-eq">${escapeHtml(r.equation)}</span>
-          <span class="banner-name">${escapeHtml(r.nameZh)}</span>
-          <span class="banner-score">+${r.baseScore}</span>
+          <span class="banner-eq">${escapeHtml(rec.equation)}</span>
+          <span class="banner-name">${escapeHtml(rec.nameZh)}</span>
+          <span class="banner-score">+${rec.score}</span>
         </div>`;
-      this.bannerQueue.push({ html, kind: ev.chained ? 'chained' : 'normal' });
+      this.bannerQueue.push({ html, kind: rec.chained ? 'chained' : 'normal' });
     }
-    if (chainBonus > 0) {
+    if (result.stats.electricChains > 0) {
+      this.bannerQueue.push({
+        html: `
+          <div class="banner-card chained">
+            <span class="banner-tag">电链放电</span>
+            <span class="banner-eq">ELECTRIC ×${result.stats.electricChains}</span>
+            <span class="banner-name">电荷在连通导体网络间传播并清除 ${result.stats.electricCleared} 个导体</span>
+          </div>`,
+        kind: 'chained'
+      });
+    }
+    if (result.stats.nuclearFission + result.stats.nuclearFusion > 0) {
+      const detail = [
+        result.stats.nuclearFission ? `裂变 ×${result.stats.nuclearFission}` : '',
+        result.stats.nuclearFusion ? `聚变 ×${result.stats.nuclearFusion}` : ''
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      this.bannerQueue.push({
+        html: `
+          <div class="banner-card bonus">
+            <span class="banner-tag">核反应</span>
+            <span class="banner-eq">${detail}</span>
+            <span class="banner-name">抽象核反应冲击席卷棋盘</span>
+          </div>`,
+        kind: 'bonus'
+      });
+    }
+    if (result.stats.chainBonus > 0) {
       this.bannerQueue.push({
         html: `
           <div class="banner-card bonus">
             <span class="banner-tag">连锁奖励</span>
-            <span class="banner-eq">连锁反应 ×${events.length}</span>
-            <span class="banner-score">+${chainBonus}</span>
+            <span class="banner-eq">单步连锁 ×${result.stats.maxChain}</span>
+            <span class="banner-score">+${result.stats.chainBonus}</span>
           </div>`,
         kind: 'bonus'
       });
@@ -614,11 +584,10 @@ export class App {
         root.innerHTML = '';
         this.bannerBusy = false;
         this.pumpBanners();
-      }, 240);
-    }, 1150);
+      }, 220);
+    }, 1050);
   }
 
-  // 供调试/未来的测试钩子使用
   totalStars(): number {
     return totalStars(this.save, TOTAL_LEVELS);
   }

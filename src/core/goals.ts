@@ -1,19 +1,60 @@
-import type { Goal } from '../data/levels';
+/**
+ * 关卡目标与单局计数器（LevelSystem 的判定部分，纯函数）。
+ * 计数器只统计“本关内”发生的匹配、反应、电链、核反应等，不受历史数据影响。
+ */
 import type { ChemistryEngine } from './chemistry/engine';
 
-/** 单关实验计数器（只统计“本关内”发生的事，不受历史库存影响） */
+export type GoalType = 'produce' | 'clear' | 'react' | 'chain' | 'electric' | 'nuclear' | 'movesLeft';
+
+export interface Goal {
+  type: GoalType;
+  /** produce / clear 时为物质 id；react 时为可选的反应 id */
+  species?: string;
+  reactionId?: string;
+  count: number;
+}
+
+export interface ExtraChallenge {
+  description: string;
+  goal: Goal;
+}
+
 export interface RunCounters {
-  atoms: Record<string, number>;
+  /** 本关通过成键 / 反应新生成的物质棋子数量 */
   produced: Record<string, number>;
-  labRuns: number;
-  /** 触发连锁反应（≥2 轮不同反应）的次数 */
+  /** 本关被匹配 / 冲击 / 电链清除的物质棋子数量 */
+  cleared: Record<string, number>;
+  /** 各化学反应的触发次数 */
+  reactions: Record<string, number>;
+  reactionsTotal: number;
   chains: number;
-  /** 当前剩余步数（由控制器同步，供“通关时剩余步数”类目标使用） */
+  /** 单步内最多连续触发的反应 / 电链 / 核反应事件数 */
+  bestChain: number;
+  electricChains: number;
+  electricCleared: number;
+  nuclear: number;
+  fissionCount: number;
+  fusionCount: number;
+  combos: number;
   movesLeft: number;
 }
 
 export function createCounters(movesLeft = 0): RunCounters {
-  return { atoms: {}, produced: {}, labRuns: 0, chains: 0, movesLeft };
+  return {
+    produced: {},
+    cleared: {},
+    reactions: {},
+    reactionsTotal: 0,
+    chains: 0,
+    bestChain: 0,
+    electricChains: 0,
+    electricCleared: 0,
+    nuclear: 0,
+    fissionCount: 0,
+    fusionCount: 0,
+    combos: 0,
+    movesLeft
+  };
 }
 
 export interface GoalProgress {
@@ -26,14 +67,18 @@ export interface GoalProgress {
 
 export function goalCurrent(counters: RunCounters, goal: Goal): number {
   switch (goal.type) {
-    case 'collectAtom':
-      return counters.atoms[goal.species ?? ''] ?? 0;
     case 'produce':
       return counters.produced[goal.species ?? ''] ?? 0;
-    case 'labRuns':
-      return counters.labRuns;
-    case 'chains':
-      return counters.chains;
+    case 'clear':
+      return counters.cleared[goal.species ?? ''] ?? 0;
+    case 'react':
+      return goal.reactionId ? counters.reactions[goal.reactionId] ?? 0 : counters.reactionsTotal;
+    case 'chain':
+      return counters.bestChain;
+    case 'electric':
+      return counters.electricChains;
+    case 'nuclear':
+      return counters.nuclear;
     case 'movesLeft':
       return counters.movesLeft;
     default:
@@ -44,16 +89,27 @@ export function goalCurrent(counters: RunCounters, goal: Goal): number {
 export function describeGoal(goal: Goal, engine: ChemistryEngine): string {
   const count = goal.count;
   switch (goal.type) {
-    case 'collectAtom':
-      return `收集 ${count} 个 ${goal.species ?? '?'} 原子`;
     case 'produce': {
       const sub = engine.getSubstance(goal.species ?? '');
       return `生成 ${count} 个 ${sub?.displayFormula ?? goal.species ?? '?'}`;
     }
-    case 'labRuns':
-      return `在实验台完成 ${count} 次反应`;
-    case 'chains':
-      return `触发 ${count} 次连锁反应`;
+    case 'clear': {
+      const sub = engine.getSubstance(goal.species ?? '');
+      return `消除 ${count} 个 ${sub?.displayFormula ?? goal.species ?? '?'}`;
+    }
+    case 'react': {
+      if (goal.reactionId) {
+        const r = engine.getReaction(goal.reactionId);
+        return `触发 ${count} 次「${r?.nameZh ?? goal.reactionId}」反应`;
+      }
+      return `触发 ${count} 次化学反应`;
+    }
+    case 'chain':
+      return `单步连锁触发 ${count} 个连续反应`;
+    case 'electric':
+      return `形成 ${count} 次电链放电`;
+    case 'nuclear':
+      return `触发 ${count} 次核反应`;
     case 'movesLeft':
       return `通关时剩余步数 ≥ ${count}`;
     default:

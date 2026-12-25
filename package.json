@@ -1,8 +1,8 @@
 {
   "name": "chemical-puzzle",
   "private": true,
-  "version": "1.0.0",
-  "description": "化学消消乐 / Chemistry: Reaction Lab — a match-3 + chemistry synthesis puzzle game built with Phaser 3, TypeScript and Vite.",
+  "version": "2.0.0",
+  "description": "化学消消乐 / Chemistry: Chain Reaction — an on-board chemistry-driven match-3 game built with Phaser 3, TypeScript and Vite.",
   "type": "module",
   "scripts": {
     "dev": "vite",

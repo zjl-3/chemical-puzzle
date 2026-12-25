@@ -1,277 +1,340 @@
+/**
+ * 关卡系统数据（LevelSystem）：
+ * 五个成长阶段、十二个关卡，从元素成键一路解锁到酸碱、电子转移、铯与水、核反应。
+ * pool 为加权随机池（同一 id 重复出现即提高权重）；seeds 为开局额外投放的非匹配类特殊棋子。
+ */
 import type { ConditionId } from '../core/chemistry/types';
-
-export type GoalType = 'collectAtom' | 'produce' | 'labRuns' | 'chains' | 'movesLeft';
-
-export interface Goal {
-  type: GoalType;
-  /** collectAtom 时为元素符号；produce 时为物质 id */
-  species?: string;
-  count: number;
-}
-
-export interface ExtraChallenge {
-  description: string;
-  goal: Goal;
-}
+import type { ExtraChallenge, Goal } from '../core/goals';
 
 export interface LevelDef {
   id: number;
   name: string;
   nameEn: string;
   tag: string;
-  /** 关卡教学说明（进入关卡 / 关卡信息中展示） */
+  /** 所属成长阶段 1..5 */
+  stage: number;
   brief: string;
-  /** 棋盘可用元素 */
-  elements: string[];
-  /** 步数限制 */
+  /** 棋盘随机池（含权重） */
+  pool: string[];
+  /** 开局额外放置的特殊棋子（点火器 / 核核心等非匹配道具） */
+  seeds: Record<string, number>;
   moves: number;
-  /** 本关实验台与棋盘允许发生的反应 */
   allowedReactions: string[];
-  /** 本关自动满足的反应条件（棋盘自动反应与实验台环境条件） */
   ambientConditions: ConditionId[];
   goals: Goal[];
-  /** 二星条件：通关时剩余步数不少于该值 */
   twoStarMovesLeft: number;
   extraChallenge: ExtraChallenge;
-  /** 棋盘初始状态 / 生成规则说明 */
   boardRule: string;
   tip: string;
-  /** 通关后解锁的催化剂（第 9 关通关获得 Fe） */
-  unlockCatalyst?: string;
 }
 
-const ALL = ['H', 'O', 'C', 'N', 'Na', 'Cl'];
+export const STAGES: Record<number, { name: string; nameEn: string }> = {
+  1: { name: '基础元素与分子', nameEn: 'Atoms & Molecules' },
+  2: { name: '金属与盐类', nameEn: 'Metals & Salts' },
+  3: { name: '酸碱系统', nameEn: 'Acids & Bases' },
+  4: { name: '氧化还原与电荷', nameEn: 'Redox & Charge' },
+  5: { name: '特殊反应与核反应', nameEn: 'Extreme Reactions' }
+};
+
+const H = 'H';
+const O = 'O';
+const C = 'C';
+const N = 'N';
+const Na = 'Na';
+const Cl = 'Cl';
+const Zn = 'Zn';
 
 export const LEVELS: LevelDef[] = [
   {
     id: 1,
-    name: '基础元素消除',
-    nameEn: 'First Contact',
-    tag: '认识棋盘',
+    name: '元素初鸣',
+    nameEn: 'First Bonds',
+    tag: '原子聚合成分子',
+    stage: 1,
     brief:
-      '交换相邻的两个元素棋子，让横向或纵向 3 个及以上相同元素连成一线即可消除。消除得到的元素会进入右侧的“元素库存”。本关先熟悉三消：收集 12 个 H 原子。',
-    elements: ['H', 'O', 'C', 'N'],
-    moves: 20,
+      '交换相邻棋子，让 3 个及以上相同原子连成一线。原子匹配不再只是消失：它们会按成键规则聚合为分子（每 2 个原子生成 1 个分子），多余的原子保留在棋盘上。让足够多的 H 与 O 各自成键。',
+    pool: [H, H, H, H, O, O, O, H, O],
+    seeds: {},
+    moves: 18,
     allowedReactions: [],
-    ambientConditions: [],
-    goals: [{ type: 'collectAtom', species: 'H', count: 12 }],
-    twoStarMovesLeft: 6,
-    extraChallenge: {
-      description: '同时额外收集 12 个 O 原子',
-      goal: { type: 'collectAtom', species: 'O', count: 12 }
-    },
-    boardRule: '随机生成 8×8 棋盘：无初始三连、保证存在至少一步有效交换。',
-    tip: '点击一个元素，再点击相邻元素即可交换；也可以直接滑动棋子。无效交换不会消耗步数。'
-  },
-  {
-    id: 2,
-    name: '元素资源收集',
-    nameEn: 'Element Stockpile',
-    tag: '积累原料',
-    brief:
-      '三消消除的每个元素都会计入库存：3 个 H 消除就获得 3 个 H 原子资源。本关棋盘上有 6 种元素，按实验目标收集足够的 H、O、C 原料，为后面的分子合成做准备。',
-    elements: [...ALL],
-    moves: 24,
-    allowedReactions: [],
-    ambientConditions: [],
-    goals: [
-      { type: 'collectAtom', species: 'H', count: 10 },
-      { type: 'collectAtom', species: 'O', count: 10 },
-      { type: 'collectAtom', species: 'C', count: 8 }
-    ],
-    twoStarMovesLeft: 6,
-    extraChallenge: {
-      description: '同时额外收集 8 个 Cl 原子',
-      goal: { type: 'collectAtom', species: 'Cl', count: 8 }
-    },
-    boardRule: '随机生成 8×8 棋盘：6 种元素等概率出现，无初始三连、保证有解。',
-    tip: '优先寻找能同时消除 4 个以上元素的位置，或在同一步制造连续消除，可以更快完成收集。'
-  },
-  {
-    id: 3,
-    name: '分子形成',
-    nameEn: 'Diatomic Assembly',
-    tag: '原子两两结合',
-    brief:
-      '每收集 2 个同种原子，就会自动结合成 1 个双原子分子：2H → H₂、2O → O₂、2N → N₂、2Cl → Cl₂。这是游戏对“分子组装”的抽象表达。本关目标：生成 2 个 H₂ 和 2 个 O₂。',
-    elements: ['H', 'O', 'C', 'N'],
-    moves: 24,
-    allowedReactions: ['h2_formation', 'o2_formation'],
     ambientConditions: [],
     goals: [
       { type: 'produce', species: 'H2', count: 2 },
       { type: 'produce', species: 'O2', count: 2 }
     ],
-    twoStarMovesLeft: 6,
+    twoStarMovesLeft: 8,
     extraChallenge: {
-      description: '速战速决：通关时剩余步数不少于 18',
-      goal: { type: 'movesLeft', count: 18 }
+      description: '额外生成 1 个 H₂（累计 3 个 H₂）',
+      goal: { type: 'produce', species: 'H2', count: 3 }
     },
-    boardRule: '随机生成 8×8 棋盘：元素 H / O / C / N，无初始三连、保证有解。',
-    tip: '生成分子会自动消耗库存中的原子。“反应记录”会显示刚刚发生的分子形成反应。额外挑战：尽量少用步数通关。'
+    boardRule: '随机生成 8×8 棋盘：H / O 原子，无初始三连、保证存在有效三消。',
+    tip: '匹配 3 个 O 原子会生成 1 个 O₂，剩下 1 个 O 原子留在原位；匹配 4 个则生成 2 个 O₂。产物优先落在匹配路径末端。'
+  },
+  {
+    id: 2,
+    name: '水的合成',
+    nameEn: 'Birth of Water',
+    tag: '点燃 · 爆炸 · 热量',
+    stage: 1,
+    brief:
+      '本关环境持续提供「点燃」。当 2 个 H₂ 与 1 个 O₂ 相邻连通时，会立刻发生 2H₂ + O₂ → 2H₂O 的剧烈放热反应并引发爆炸冲击；爆炸释放的热量还会点燃附近的下一组氢氧。目标：生成 3 个 H₂O。',
+    pool: [H, H, H, H, H, O, O, O, O],
+    seeds: {},
+    moves: 20,
+    allowedReactions: ['h2_combustion'],
+    ambientConditions: ['ignite'],
+    goals: [{ type: 'produce', species: 'H2O', count: 3 }],
+    twoStarMovesLeft: 7,
+    extraChallenge: {
+      description: '单步内连续触发 2 个反应事件（连锁 ≥2）',
+      goal: { type: 'chain', count: 2 }
+    },
+    boardRule: '随机生成 8×8 棋盘：H / O 原子，无初始三连；环境条件：点燃。',
+    tip: '先分别匹配 H 与 O 得到 H₂ 与 O₂，再把它们换到一起。氢气爆炸中心升温 220 °C（范围 2），足以点燃邻近的另一组 H₂ + O₂ 形成连锁。'
+  },
+  {
+    id: 3,
+    name: '碳火与二氧化碳',
+    nameEn: 'Carbon Fire',
+    tag: '点燃器与充足氧气',
+    stage: 1,
+    brief:
+      '本关没有常驻点燃环境，需要把「点火器」换到反应物旁边提供一次点燃。碳完全燃烧还需要充足氧气：反应中心 2 格内至少有 2 个 O₂。C + O₂ → CO₂ 属于普通放热（升温 160 °C，无爆炸冲击），与氢氧爆炸的烈度不同。',
+    pool: [H, H, H, O, O, O, O, C, C, C, C, 'igniter'],
+    seeds: { igniter: 2 },
+    moves: 26,
+    allowedReactions: ['h2_combustion', 'c_combustion'],
+    ambientConditions: [],
+    goals: [{ type: 'produce', species: 'CO2', count: 2 }],
+    twoStarMovesLeft: 9,
+    extraChallenge: {
+      description: '单步内连续触发 2 个反应事件（连锁 ≥2）',
+      goal: { type: 'chain', count: 2 }
+    },
+    boardRule: '随机生成 8×8 棋盘：H / O / C 原子与少量点火器，无初始三连；开局额外投放 2 个点火器。',
+    tip: '点燃器只有 1 次机会。先凑出 2 个相邻的 O₂ 并让它们靠近 C，再把点火器换到 C 或 O₂ 旁；氢气爆炸也能点燃附近的碳。'
   },
   {
     id: 4,
-    name: '水的合成',
-    nameEn: 'Synthesis of Water',
-    tag: '首次自动反应',
+    name: '氯与钠',
+    nameEn: 'Chlorine & Sodium',
+    tag: '氯气 · 离子化合物',
+    stage: 2,
     brief:
-      '本关环境已提供“点燃”条件。收集原子会自动形成 H₂ 与 O₂；当库存中同时有 2 个 H₂ 和 1 个 O₂ 时，会自动发生 2H₂ + O₂ → 2H₂O（氢气燃烧）。目标：生成 2 个 H₂O。',
-    elements: ['H', 'O', 'C'],
-    moves: 26,
-    allowedReactions: ['h2_formation', 'o2_formation', 'h2_combustion'],
-    ambientConditions: ['ignite'],
-    goals: [{ type: 'produce', species: 'H2O', count: 2 }],
-    twoStarMovesLeft: 7,
+      '氯原子匹配会聚合为 Cl₂。2 个 Na 与 1 个 Cl₂ 在加热条件下爆炸反应生成 2 个 NaCl（离子化合物）；H₂ 与 Cl₂ 在点燃条件下燃烧生成 HCl。两种反应都会放热，但强度不同。',
+    pool: [Na, Na, Na, Na, Cl, Cl, Cl, Cl, Cl, H, H, H, O, O],
+    seeds: {},
+    moves: 24,
+    allowedReactions: ['na_cl2', 'h2_cl2'],
+    ambientConditions: ['ignite', 'heat'],
+    goals: [{ type: 'produce', species: 'NaCl', count: 2 }],
+    twoStarMovesLeft: 8,
     extraChallenge: {
-      description: '速战速决：通关时剩余步数不少于 14',
-      goal: { type: 'movesLeft', count: 14 }
+      description: '本关累计触发 3 次化学反应',
+      goal: { type: 'react', count: 3 }
     },
-    boardRule: '随机生成 8×8 棋盘：元素 H / O / C，无初始三连、保证有解；环境条件：点燃。',
-    tip: '生成 2 个 H₂O 需要 4 个 H 和 2 个 O：2 个 H → 1 个 H₂，2 个 O → 1 个 O₂，2H₂ + O₂ 点燃生成 2H₂O。若上一关留下了 H₂ 与 O₂，第一步就会直接燃烧！'
+    boardRule: '随机生成 8×8 棋盘：Na / Cl / H / O 原子，无初始三连；环境条件：点燃、加热。',
+    tip: 'Na 没有双原子分子：匹配 Na 会释放电子给相邻导体并升温，但不会生成分子。让 2 个 Na 与 1 个 Cl₂ 连成一片即可爆炸生成 NaCl。'
   },
   {
     id: 5,
-    name: '碳元素收集',
-    nameEn: 'Carbon Gathering',
-    tag: '走进实验台',
+    name: '盐酸的诞生',
+    nameEn: 'Acid Rain',
+    tag: 'H₂ + Cl₂ 燃烧',
+    stage: 3,
     brief:
-      '碳是重要的燃料与还原剂。本关先收集足够的 C 与 O 原子，再打开“实验台”：把反应物放入反应物槽、设置条件，亲手点燃碳（C + O₂ → CO₂）。实验台中的每一步都由 ChemistryEngine 校验。',
-    elements: ['C', 'O', 'H', 'Na'],
-    moves: 24,
-    allowedReactions: ['h2_formation', 'o2_formation', 'c_combustion'],
-    ambientConditions: [],
-    goals: [
-      { type: 'collectAtom', species: 'C', count: 14 },
-      { type: 'collectAtom', species: 'O', count: 10 }
-    ],
-    twoStarMovesLeft: 6,
+      '本关常驻「点燃」。生成 H₂ 与 Cl₂ 后让它们相邻，即可发生 H₂ + Cl₂ → 2HCl（苍白色火焰的放热反应）。生成的 HCl 是强酸，会留在棋盘上，可被碱中和，也能腐蚀活泼金属。目标：生成 4 个 HCl。',
+    pool: [H, H, H, H, H, H, Cl, Cl, Cl, Cl, Cl, O, O],
+    seeds: {},
+    moves: 22,
+    allowedReactions: ['h2_cl2', 'h2_combustion'],
+    ambientConditions: ['ignite'],
+    goals: [{ type: 'produce', species: 'HCl', count: 4 }],
+    twoStarMovesLeft: 7,
     extraChallenge: {
-      description: '在实验台完成 1 次反应（建议先点燃 C + O₂）',
-      goal: { type: 'labRuns', count: 1 }
+      description: '本关累计触发 3 次化学反应',
+      goal: { type: 'react', count: 3 }
     },
-    boardRule: '随机生成 8×8 棋盘：元素 C / O / H / Na，无初始三连、保证有解。',
-    tip: '实验台需要“充足氧气”：在反应物槽放入 C×1 与 O₂×2，开启“点燃”，即可预览并执行 C + O₂ → CO₂。额外挑战：请在完成收集目标之前先去一次实验台。'
+    boardRule: '随机生成 8×8 棋盘：H / Cl / O 原子，无初始三连；环境条件：点燃。',
+    tip: 'H₂ + Cl₂ 一次生成 2 个 HCl，而且 2 个 HCl 占满原来 2 个格子的位置；多余的 H₂ 可能和 O₂ 抢先反应，注意棋盘上 O 的干扰。'
   },
   {
     id: 6,
-    name: '二氧化碳生成',
-    nameEn: 'Carbon Dioxide',
-    tag: '碳完全燃烧',
+    name: '酸碱中和',
+    nameEn: 'Neutralization',
+    tag: '盐与水',
+    stage: 3,
     brief:
-      '本关环境提供“点燃”条件。氧气充足时，C 与 O₂ 会自动完全燃烧生成 CO₂。回顾反应条件：碳完全燃烧需要“点燃”和“充足氧气”（游戏中要求库存至少有 2 个 O₂）。目标：生成 2 个 CO₂。',
-    elements: ['C', 'O', 'H', 'N'],
-    moves: 26,
-    allowedReactions: ['h2_formation', 'o2_formation', 'c_combustion'],
+      '盐酸遇到氢氧化钠会发生中和反应：HCl + NaOH → NaCl + H₂O，生成盐和水并放热。反应只对数据中注册的酸碱对成立，不会腐蚀无关物质。本关棋盘上散布着 NaOH 与少量 HCl，也可以自己用 H + Cl 合成盐酸。',
+    pool: ['NaOH', 'NaOH', 'NaOH', 'NaOH', 'HCl', 'HCl', H, H, H, Cl, Cl, O, O, O],
+    seeds: {},
+    moves: 24,
+    allowedReactions: ['neutralization_hcl', 'h2_cl2', 'h2_combustion'],
     ambientConditions: ['ignite'],
-    goals: [{ type: 'produce', species: 'CO2', count: 2 }],
-    twoStarMovesLeft: 7,
+    goals: [{ type: 'produce', species: 'NaCl', count: 2 }],
+    twoStarMovesLeft: 8,
     extraChallenge: {
-      description: '速战速决：通关时剩余步数不少于 17',
-      goal: { type: 'movesLeft', count: 17 }
+      description: '累计生成 3 个 H₂O',
+      goal: { type: 'produce', species: 'H2O', count: 3 }
     },
-    boardRule: '随机生成 8×8 棋盘：元素 C / O / H / N，无初始三连、保证有解；环境条件：点燃。',
-    tip: '先让 4 个 O 组成 2 个 O₂，再收集 C，就会自动触发 C + O₂ → CO₂，并留下 1 个 O₂。额外挑战：尽量少用步数完成 2 个 CO₂。'
+    boardRule: '随机生成 8×8 棋盘：NaOH / HCl 分子与 H / Cl / O 原子，无初始三连；环境条件：点燃。',
+    tip: '中和需要 1 个 HCl 与 1 个 NaOH 相邻连通。中和放热 70 °C（范围 1），属于温和放热，无爆炸冲击；生成的 NaCl 与 H₂O 都留在棋盘上。'
   },
   {
     id: 7,
-    name: '钠和氯元素',
-    nameEn: 'Sodium & Chlorine',
-    tag: '活泼的金属与非金属',
+    name: '金属与酸',
+    nameEn: 'Metal & Acid',
+    tag: '置换反应与电子转移',
+    stage: 4,
     brief:
-      '钠是活泼金属，氯是活泼非金属。本关收集 Na 与 Cl 原子；每 2 个 Cl 原子会自动结合为 1 个 Cl₂ 分子。目标：收集 12 个 Na 原子与 12 个 Cl 原子。',
-    elements: [...ALL],
-    moves: 28,
-    allowedReactions: ['cl2_formation'],
-    ambientConditions: [],
+      '锌与盐酸发生置换反应：Zn + 2HCl → ZnCl₂ + H₂。反应放出氢气，同时释放电子注入周围 1 格内的导体（金属、酸、碱溶液都能导电；H₂O、CO₂、盐固体等绝缘体阻断电链）。当 2 个及以上相邻导体带电时形成电链放电。',
+    pool: [Zn, Zn, Zn, Zn, Zn, 'HCl', 'HCl', 'HCl', 'HCl', H, H, Cl, Cl, O],
+    seeds: {},
+    moves: 26,
+    allowedReactions: ['zn_hcl', 'h2_cl2', 'h2_combustion'],
+    ambientConditions: ['ignite'],
     goals: [
-      { type: 'collectAtom', species: 'Na', count: 12 },
-      { type: 'collectAtom', species: 'Cl', count: 12 }
+      { type: 'produce', species: 'ZnCl2', count: 2 },
+      { type: 'produce', species: 'H2', count: 2 }
     ],
-    twoStarMovesLeft: 7,
+    twoStarMovesLeft: 9,
     extraChallenge: {
-      description: '本关累计收集 18 个 Na 原子',
-      goal: { type: 'collectAtom', species: 'Na', count: 18 }
+      description: '形成 1 次电链放电',
+      goal: { type: 'electric', count: 1 }
     },
-    boardRule: '随机生成 8×8 棋盘：6 种元素，无初始三连、保证有解。',
-    tip: '收集到的 Cl 原子会立刻两两结合成 Cl₂，但“收集原子”进度仍按消除到的 Cl 原子总数计算。额外挑战：先把 Na 收集到 18 个，再补足 Cl。'
+    boardRule: '随机生成 8×8 棋盘：Zn / HCl / H / Cl / O，无初始三连；环境条件：点燃。',
+    tip: '让 1 个 Zn 与 2 个 HCl 连在一起即发生腐蚀反应。Zn 与 HCl 都是导体：电子会把邻近导体一起带电，连通后立刻放电清除整片导体。'
   },
   {
     id: 8,
-    name: '氯化钠合成',
-    nameEn: 'Table Salt',
-    tag: '离子化合物的诞生',
+    name: '电链网络',
+    nameEn: 'Electric Network',
+    tag: '电荷传播',
+    stage: 4,
     brief:
-      '本关环境提供“加热”条件。Cl 原子自动组成 Cl₂ 后，2 个 Na 与 1 个 Cl₂ 会发生 2Na + Cl₂ → 2NaCl。目标：生成 2 个 NaCl。',
-    elements: [...ALL],
-    moves: 28,
-    allowedReactions: ['cl2_formation', 'nacl_formation'],
-    ambientConditions: ['heat'],
-    goals: [{ type: 'produce', species: 'NaCl', count: 2 }],
-    twoStarMovesLeft: 7,
-    extraChallenge: {
-      description: '速战速决：通关时剩余步数不少于 18',
-      goal: { type: 'movesLeft', count: 18 }
-    },
-    boardRule: '随机生成 8×8 棋盘：6 种元素，无初始三连、保证有解；环境条件：加热。',
-    tip: '每生成 2 个 NaCl 需要 2 个 Na 与 1 个 Cl₂（即 2 个 Cl 原子）。只要 Na 与 Cl₂ 同时在库存中，下一次消除后就会自动生成 NaCl。额外挑战：尽量快速地完成反应。'
-  },
-  {
-    id: 9,
-    name: '氮气和氢气',
-    nameEn: 'Nitrogen & Hydrogen',
-    tag: '合成氨的原料',
-    brief:
-      '氮气（N₂）与氢气（H₂）是工业合成氨的两大原料。本关收集 N、H 原子并生成 N₂ 与 H₂：生成 2 个 N₂ 与 3 个 H₂。通关后将获得铁催化剂 Fe，下一关即可挑战合成氨。',
-    elements: [...ALL],
-    moves: 26,
-    allowedReactions: ['n2_formation', 'h2_formation'],
+      '删繁就简，本关只开放锌与盐酸反应。利用「电荷释放器」或锌与盐酸释放的电子，让多个导体棋子连通带电，触发两次电链放电。绝缘体（如 H₂O、Cl₂、O₂）会切断电链。',
+    pool: [Zn, Zn, Zn, Zn, 'HCl', 'HCl', 'HCl', 'HCl', Na, Na, Na, Na, C, C, C, C, 'chargeseed', O, O],
+    seeds: { chargeseed: 1 },
+    moves: 24,
+    allowedReactions: ['zn_hcl'],
     ambientConditions: [],
     goals: [
-      { type: 'produce', species: 'N2', count: 2 },
-      { type: 'produce', species: 'H2', count: 3 }
-    ],
-    twoStarMovesLeft: 7,
-    extraChallenge: {
-      description: '本关累计收集 10 个 Cl 原子',
-      goal: { type: 'collectAtom', species: 'Cl', count: 10 }
-    },
-    boardRule: '随机生成 8×8 棋盘：6 种元素，无初始三连、保证有解。',
-    tip: 'N₂ 的 N≡N 三键非常稳定，所以合成氨需要高温、高压与催化剂。额外挑战：先额外收集 10 个 Cl 原子，再完成 N₂ / H₂ 目标。',
-    unlockCatalyst: 'Fe'
-  },
-  {
-    id: 10,
-    name: '合成氨实验',
-    nameEn: 'Ammonia Synthesis',
-    tag: '终极实验',
-    brief:
-      '本关获得铁催化剂 Fe，并开放全部反应。在实验台完成工业合成氨：N₂ + 3H₂ ⇌ 2NH₃（高温 + 高压 + Fe 催化剂）。同时利用连锁反应合成 1 个碳酸 H₂CO₃：先让 H₂ 与 O₂ 点燃生成 H₂O，新生成的 H₂O 会立刻与 CO₂ 结合。目标：生成 4 个 NH₃ 和 1 个 H₂CO₃。',
-    elements: [...ALL],
-    moves: 30,
-    allowedReactions: [
-      'h2_combustion',
-      'c_combustion',
-      'nacl_formation',
-      'haber_process',
-      'carbonic_acid',
-      'h2_formation',
-      'o2_formation',
-      'n2_formation',
-      'cl2_formation'
-    ],
-    ambientConditions: [],
-    goals: [
-      { type: 'produce', species: 'NH3', count: 4 },
-      { type: 'produce', species: 'H2CO3', count: 1 }
+      { type: 'electric', count: 2 },
+      { type: 'produce', species: 'H2', count: 2 }
     ],
     twoStarMovesLeft: 8,
     extraChallenge: {
-      description: '触发 1 次连锁反应',
-      goal: { type: 'chains', count: 1 }
+      description: '单步内连续触发 3 个反应事件（连锁 ≥3）',
+      goal: { type: 'chain', count: 3 }
     },
-    boardRule: '随机生成 8×8 棋盘：6 种元素，无初始三连、保证有解。',
-    tip: '合成氨：实验台放入 N₂×1、H₂×3，开启“高温”“高压”并启用 Fe 催化剂。连锁反应：放入 2H₂ + 1O₂ + 1CO₂，开启“点燃”和“溶于水”，先点燃氢气生成水，新生成的水会继续与 CO₂ 反应生成碳酸。'
+    boardRule: '随机生成 8×8 棋盘：Zn / HCl / Na / C / O 与电荷释放器，无初始三连。',
+    tip: '电荷释放器相邻有导体时会自动消耗并给导体充电；锌与盐酸每次反应也会注入电子。匹配 Na / C 同样会放出电子并升温。把导体排成连通的一片，电链一次带走整片。'
+  },
+  {
+    id: 9,
+    name: '工业合成氨',
+    nameEn: 'Haber Process',
+    tag: '高温 · 高压 · 催化剂',
+    stage: 4,
+    brief:
+      'N₂ + 3H₂ ⇌ 2NH₃ 需要三个条件：高压（本关环境已提供）、高温（局部 ≥250 °C 或相邻高温包）、铁催化剂 Fe（相邻棋盘上的 Fe 棋子，不被消耗）。原料需要 1 个 N₂ 与 3 个 H₂ 连成一片。',
+    pool: [N, N, N, N, N, H, H, H, H, H, H, H, 'heatpack', 'Fe', 'Fe'],
+    seeds: { Fe: 2, heatpack: 2 },
+    moves: 28,
+    allowedReactions: ['haber'],
+    ambientConditions: ['highPressure'],
+    goals: [{ type: 'produce', species: 'NH3', count: 2 }],
+    twoStarMovesLeft: 10,
+    extraChallenge: {
+      description: '累计生成 4 个 NH₃',
+      goal: { type: 'produce', species: 'NH3', count: 4 }
+    },
+    boardRule: '随机生成 8×8 棋盘：N / H 原子与少量高温包、铁催化剂，无初始三连；环境条件：高压；开局额外投放 2 个 Fe 与 2 个高温包。',
+    tip: 'N₂ 由 2 个 N 聚合得到，H₂ 由 2 个 H 聚合得到。把 N₂ 与 3 个 H₂ 摆成一片，再把 Fe 与高温包换到它们旁边，就会触发合成氨。高温包消耗时会额外放热。'
+  },
+  {
+    id: 10,
+    name: '铯的狂暴',
+    nameEn: 'Caesium Fury',
+    tag: '高危放热 · 抽象表现',
+    stage: 5,
+    brief:
+      '稀有金属铯 Cs 不能三消。当 2 个 Cs 与 2 个 H₂O 相邻连通时，发生剧烈的 2Cs + 2H₂O → 2CsOH + H₂ 反应（抽象化游戏表现，不对应任何现实操作）。反应升温 520 °C、半径 2 的爆炸冲击，足以点燃附近的氢氧混合气。低温包可以在局部过热时自动吸热降温。',
+    pool: ['H2O', 'H2O', 'H2O', 'H2O', 'H2O', 'Cs', H, H, O, O, 'coldpack'],
+    seeds: { Cs: 2 },
+    moves: 24,
+    allowedReactions: ['cs_water', 'h2_combustion'],
+    ambientConditions: [],
+    goals: [{ type: 'produce', species: 'CsOH', count: 2 }],
+    twoStarMovesLeft: 8,
+    extraChallenge: {
+      description: '单步内连续触发 3 个反应事件（连锁 ≥3）',
+      goal: { type: 'chain', count: 3 }
+    },
+    boardRule: '随机生成 8×8 棋盘：H₂O 分子、少量 Cs 与 H / O 原子、低温包，无初始三连；开局额外投放 2 个 Cs。',
+    tip: '先制造 H₂ 与 O₂ 并放在 Cs / H₂O 反应点附近；铯水反应的巨量放热会点燃它们形成连锁。注意：铯与 H+O 别无脑相邻，规划好再动手。'
+  },
+  {
+    id: 11,
+    name: '裂变冲击',
+    nameEn: 'Fission Shock',
+    tag: '抽象核反应',
+    stage: 5,
+    brief:
+      '「裂变核心」是教学抽象化的稀有道具，不涉及任何现实核材料或参数。它本身不能三消；当爆炸冲击波扫到裂变核心、或电链经过它旁边时，会触发大范围裂变冲击（清除半径 3 内普通物质并释放 700 °C 高热）。本关：用氢氧爆炸或铯水爆炸触发 1 次裂变。',
+    pool: [H, H, H, H, O, O, O, O, C, C, 'H2O', 'H2O', 'igniter', 'fission', 'fission'],
+    seeds: { fission: 2, igniter: 2 },
+    moves: 26,
+    allowedReactions: ['h2_combustion', 'c_combustion'],
+    ambientConditions: [],
+    goals: [{ type: 'nuclear', count: 1 }],
+    twoStarMovesLeft: 9,
+    extraChallenge: {
+      description: '累计触发 2 次核反应',
+      goal: { type: 'nuclear', count: 2 }
+    },
+    boardRule: '随机生成 8×8 棋盘：H / O / C / H₂O 与点火器、裂变核心，无初始三连；开局额外投放 2 个裂变核心、2 个点火器。',
+    tip: '把裂变核心放在 O₂ 旁边，再让 2 个 H₂ 贴上来构成一条连线，最后把点火器放过去：爆炸中心就在反应物中间，冲击波会扫到裂变核心。裂变冲击还能引爆范围内的其他裂变核心。'
+  },
+  {
+    id: 12,
+    name: '聚变之光 · 终极连锁',
+    nameEn: 'Fusion Finale',
+    tag: '终极连锁实验',
+    stage: 5,
+    brief:
+      '最终实验：聚变核心所在格温度达到 350 °C 时触发超大范围聚变冲击（半径 4）。把铯与水反应的 520 °C 高温或裂变冲击送给聚变核心，再让冲击波连锁引爆其他核心，制造单步 4 连以上的终极连锁。所有关卡机制在此汇合。',
+    pool: [
+      'H2O', 'H2O', 'H2O', 'H2O', 'Cs', 'Cs', H, H, H, O, O, O, C, C, N, Cl, Na, Zn, 'HCl', 'NaOH',
+      'chargeseed', 'heatpack', 'igniter', 'Fe', 'fission', 'fusion', 'fusion'
+    ],
+    seeds: { fusion: 2, fission: 1, Cs: 2 },
+    moves: 32,
+    allowedReactions: [
+      'h2_combustion',
+      'c_combustion',
+      'h2_cl2',
+      'na_cl2',
+      'zn_hcl',
+      'zn_h2so4',
+      'neutralization_hcl',
+      'neutralization_h2so4',
+      'carbonic_acid',
+      'haber',
+      'cs_water'
+    ],
+    ambientConditions: ['highPressure'],
+    goals: [
+      { type: 'chain', count: 4 },
+      { type: 'produce', species: 'H2O', count: 4 }
+    ],
+    twoStarMovesLeft: 12,
+    extraChallenge: {
+      description: '累计触发 2 次核反应',
+      goal: { type: 'nuclear', count: 2 }
+    },
+    boardRule: '随机生成 8×8 棋盘：全物质池（含少量核核心与道具），无初始三连；环境条件：高压；开局额外投放 2 个聚变核心、1 个裂变核心、2 个 Cs。',
+    tip: '推荐链条：让 Cs 与 H₂O 在聚变核心旁边反应（520 °C 足以点燃 350 °C 的聚变），聚变冲击把附近裂变核心一并引爆，再叠加氢氧燃烧或电链即可冲上 4 连以上。'
   }
 ];
 
@@ -280,3 +343,8 @@ export const LEVEL_MAP: Record<number, LevelDef> = Object.fromEntries(
 );
 
 export const TOTAL_LEVELS = LEVELS.length;
+
+/** 阶段解锁说明（用于关卡选择页与图鉴） */
+export function stageLevels(stage: number): LevelDef[] {
+  return LEVELS.filter((l) => l.stage === stage);
+}
