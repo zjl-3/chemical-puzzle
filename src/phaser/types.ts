@@ -1,6 +1,13 @@
 import type { BoardSnapshot, Pos } from '../core/chemistry/types';
 import type { MoveResult, SwapPreview } from '../core/game/GameController';
 
+export interface BoardPreferences {
+  /** 动画时长倍率：<1 更快（标准 1 / 快速 0.6） */
+  animSpeed: number;
+  /** 是否启用镜头震动 */
+  shake: boolean;
+}
+
 export interface ReactiveHint {
   reactionId: string;
   cells: Pos[];
@@ -26,4 +33,6 @@ export interface BoardBridge {
   onTileSelected?(): void;
   /** 每一帧动画开始播放时的回调（供界面层播放音效） */
   onFrameAction?(frameIndex: number, result: MoveResult): void;
+  /** 当前玩家设置：动画速度与镜头震动 */
+  getPreferences?(): BoardPreferences;
 }

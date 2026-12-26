@@ -44,7 +44,7 @@
 
 ### 1. 棋盘实体与数据模型
 
-- 棋盘格子存放 `Tile { uid, species, charge }` 或空；`species` 引用 31 种注册物质 / 道具之一（8 元素、4 双原子分子、12 化合物、1 催化剂、6 特殊道具）。
+- 棋盘格子存放 `Tile { uid, species, charge }` 或空；`species` 引用 32 种注册物质 / 道具之一（8 元素、4 双原子分子、13 化合物、1 催化剂、6 特殊道具）。
 - `Substance` 新增数据字段：`matchable`（是否可三消）、`conductivity`（导电性 0..1，≥0.35 为导体）、`acidBase`、`state`、`bond { product, atomsPerProduct }`（元素成键规则）、`matchEffect { heat?, charge? }`（无成键规则元素的匹配效果）、`consumable`、`stage`、`tags`、`visual { layout, hub, icon }`（渲染布局）。
 - 不同元素成键规则不同：H/O/N/Cl 为双原子分子（2 原子 → 1 分子）；C（石墨碳，升温）、Na、Zn（金属，释放电子并少量升温）**没有双原子分子**，匹配时整组清除并触发能量 / 电荷效果，符合“不要机械地把所有元素都设计成两个原子组成一个分子”。Cs 为不可匹配的稀有高危棋子。
 - `ReactionSpec` 新增：`priority`（队列优先级）、`maxPerMove`（单步最多触发次数）、`effect { kind, heat, heatRadius, blastRadius, emitsElectrons, chargeRadius, shake }`。`kind` 涵盖 `explosion / combustion / violent / corrosion / neutralization / synthesis / nuclear-fission / nuclear-fusion`。
@@ -135,6 +135,29 @@
 
 1. **关卡平衡**：自动玩家模拟中 L3 有一局未通关（1/3）；部分高阶段关卡在随机链下可能 1–2 步快速通关。下一阶段应引入固定教学布局 / 关卡脚本与可调难度曲线。
 2. **长连锁节奏**：核 / 电混合连锁帧数多；已做上限与自动加速，后续可增加“动画速度”设置与跳过演出选项。
-3. **反应库规模**：当前 11 条反应覆盖任务书要求的全部反应类别；Na₂O / Na₂O₂、Fe 置换、电解水、沉淀等可作为下一批数据扩展，无需改引擎。
+3. **反应库规模**：当前 12 条反应覆盖任务书要求的全部反应类别（v2.1 新增 Cl₂ + 2NaOH 歧化反应与 NaClO）；Na₂O / Na₂O₂、Fe 置换、电解水、沉淀等可作为下一批数据扩展，无需改引擎。
 4. **真实化学条件的平衡抽象**：Na + Cl₂ 需加热、酸溶液导电性等均为玩法抽象，已在数据说明、反应手册与图鉴中显式标注，避免科学误导。
 5. **部署**：需将提交推送到远程仓库 `main` 由 CI 部署才会更新 GitHub Pages 在线版本。
+
+
+---
+
+## 五、v2.1 持续完善（2026-12-26）
+
+### 1. 技能应用：higgsfield-game-generation
+
+- 已从 GitHub `higgsfield-ai/skills` 历史提交 `9db2e5b`（该技能独立存在的最后版本 v0.12.0；`main` 已合并进 `higgsfield-websites`）下载并安装到 `~/.workbuddy/skills/higgsfield-game-generation`（`SKILL.md` + `references/` + `scripts/`）。
+- 阅读 `game-design-system.md`、`stylization.md`，产出 `design/STYLE_SYSTEM.md`（STYLE FORMULA 84 词、角色调色板、可读性 / 无障碍规则）与 `design/assets.csv`（全部视觉 / 音频资产清单与来源）。
+- 官方 CLI 安装脚本仅支持 macOS / Linux，本机为 Windows 且无已登录 Higgsfield 会话，因此未调用模型生成外部图片 / 音频；本迭代保持运行时 Canvas / SVG / Web Audio 程序化资产，并按同一风格合同继续打磨，后续可在受支持环境按清单逐项替换。
+
+### 2. 玩法与系统完善
+
+- **单局快照与刷新续玩（验收标准 12 深化）**：`GameController.serializeSession()` / `restore()` 序列化棋盘（物质 + 电荷）、温度场、步数、分数、计数与 RNG 状态；`SaveData.resume` 保存进行中单局，主菜单「继续实验」恢复同一棋盘；新增 `core/rng.ts` 可序列化确定性随机源（mulberry32），恢复后随机序列一致。通关 / 失败 / 重置自动清空快照。
+- **关卡开场导览（任务书「每次解锁新元素或新反应，都应该有明显的展示和简单的玩法教学」）**：12 关各自补充 `unlocks` 新机制要点；首次进入某关展示开场导览（新内容、棋盘物质、环境与开放反应、操作方式、三星条件），已看记录写入 `introSeen`。
+- **键盘操作与设置（任务书「操作手感」+ skill 的可达性 / 选项要求）**：棋盘新增完整键盘控制（方向键光标、空格 / 回车选中、选中后方向键交换、Esc 取消），并改用单一 DOM 键盘监听修复 Phaser 多重派发导致光标跳格的问题；设置新增「动画速度（标准 / 快速）」与「镜头震动（开 / 关）」并持久化，同时修正长连锁自动加速倍率方向。
+- **化学反应扩展**：新增 `cl2_naoh`（Cl₂ + 2NaOH → NaCl + NaClO + H₂O）歧化反应、`NaClO` 次氯酸钠物质、`disproportionation` 反应类型与专属演出；第 6 关开放该路径并写入导览与手册，形成“成键 → 歧化 / 中和 → 盐”的多路径解法。
+
+### 3. 测试与验证
+
+- 自动化测试由 72 条增至 **79 条**（新增单局快照序列化 / 恢复 / 确定性续玩、存档清洗、设置项、导览记录、歧化反应配比与执行测试）。
+- Edge + Playwright 真实页面复测：开场导览展示与关闭、键盘完成实际有效交换、刷新后「继续实验」恢复同一棋盘（步数 / 分数 / 棋盘布局一致）、设置切换并持久化、关闭设置继续恢复同一局、第 6 关手册显示 4 条反应（含 NaClO / 歧化），控制台 0 错误。

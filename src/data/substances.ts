@@ -352,6 +352,19 @@ export const SUBSTANCES: Substance[] = [
     hub: 'O',
     tags: ['base', 'conductor']
   }),
+  molecule('NaClO', '次氯酸钠', 'Sodium hypochlorite', 'NaClO', 'NaClO', { Na: 1, Cl: 1, O: 1 }, {
+    structure: '由 Na⁺ 与 ClO⁻ 构成的离子化合物；ClO⁻ 中氯为 +1 价，具有强氧化性。',
+    properties: ['84 消毒液的有效成分', '强氧化性，可漂白与消毒', '水溶液呈碱性（ClO⁻ 水解）'],
+    summary: '氯气与氢氧化钠发生歧化反应的产物之一，强氧化性盐。',
+    accent: '#facc15',
+    stage: 3,
+    state: 'liquid',
+    conductivity: 0.55,
+    acidBase: 'base',
+    layout: 'linear',
+    hub: 'O',
+    tags: ['oxidizer', 'salt', 'conductor']
+  }),
   molecule('H2SO4', '硫酸', 'Sulfuric acid', 'H2SO4', 'H₂SO₄', { H: 2, S: 1, O: 4 }, {
     structure: '中心硫原子与四个氧原子成键，两个羟基上的氢可电离；稀硫酸为二元强酸。',
     properties: ['无色油状液体，浓硫酸具有吸水性与强腐蚀性', '稀硫酸能与活泼金属反应放出氢气', '能与碱发生中和反应生成硫酸盐'],

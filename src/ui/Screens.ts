@@ -68,7 +68,11 @@ export function renderMenu(app: App, root: HTMLElement): void {
   const cleared = clearedLevels(app.save, TOTAL_LEVELS);
   const stars = totalStars(app.save, TOTAL_LEVELS);
   const unlocked = app.codexSet.size;
-  const continueLevel = Math.min(app.save.unlockedLevel, Math.max(1, app.save.lastLevel));
+  const resume = app.save.resume;
+  const hasResume = !!resume && resume.levelId <= app.save.unlockedLevel && !!LEVELS.find((l) => l.id === resume.levelId);
+  const continueLevel = hasResume
+    ? resume!.levelId
+    : Math.min(app.save.unlockedLevel, Math.max(1, app.save.lastLevel));
   const continueDef = LEVELS.find((l) => l.id === continueLevel) ?? LEVELS[0];
 
   root.innerHTML = `
@@ -89,7 +93,7 @@ export function renderMenu(app: App, root: HTMLElement): void {
             ${icon('play', 20)}<span>开始实验</span><small>Lv.${app.save.unlockedLevel} 已解锁</small>
           </button>
           <button class="btn btn-lg menu-btn" data-menu="continue">
-            ${icon('arrowRight', 20)}<span>继续游戏</span><small>Lv.${continueDef.id} ${escapeHtml(continueDef.name)}</small>
+            ${icon('arrowRight', 20)}<span>${hasResume ? '继续实验' : '继续游戏'}</span><small>Lv.${continueDef.id} ${escapeHtml(continueDef.name)}${hasResume ? ` · 剩余 ${resume!.movesLeft} 步` : ''}</small>
           </button>
           <button class="btn btn-lg menu-btn" data-menu="codex">
             ${icon('book', 20)}<span>化学图鉴</span><small>${unlocked} / ${SUBSTANCES.length} 种物质</small>
@@ -114,7 +118,7 @@ export function renderMenu(app: App, root: HTMLElement): void {
           app.showLevels();
           break;
         case 'continue':
-          app.startLevel(continueLevel);
+          app.continueGame();
           break;
         case 'codex':
           app.showCodex();
@@ -164,7 +168,7 @@ export function renderLevels(app: App, root: HTMLElement): void {
                 <span>${level.moves} 步</span>
                 <span>${matchableKinds.size} 种可匹配物质</span>
                 <span>${level.allowedReactions.length} 条反应</span>
-                <span>${isCleared && record ? `最佳 ${record.bestScore}` : unlocked ? '尚未通关' : `完成第 ${level.id - 1} 关解锁`}</span>
+                <span>${app.save.resume?.levelId === level.id && unlocked ? `进行中 · 剩余 ${app.save.resume.movesLeft} 步` : isCleared && record ? `最佳 ${record.bestScore}` : unlocked ? '尚未通关' : `完成第 ${level.id - 1} 关解锁`}</span>
               </div>
             </button>`;
         })

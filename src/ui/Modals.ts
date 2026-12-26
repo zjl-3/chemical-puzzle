@@ -3,7 +3,7 @@ import type { GameController } from '../core/game/GameController';
 import { REACTION_CONDITIONS, type AcidBase, type MatterState } from '../core/chemistry/types';
 import { CONDUCTIVE_MIN } from '../core/chemistry/types';
 import { SUBSTANCES, SUBSTANCE_MAP } from '../data/substances';
-import { TOTAL_LEVELS } from '../data/levels';
+import { STAGES, TOTAL_LEVELS, type LevelDef } from '../data/levels';
 import type { App } from './App';
 import {
   CATEGORY_NAME,
@@ -119,11 +119,70 @@ export function pauseModalHtml(app: App, controller: GameController): string {
     </div>`;
 }
 
+/** 关卡开场导览：首次进入某关时展示本关新机制、棋盘物质与操作说明 */
+export function levelIntroModalHtml(app: App, level: LevelDef): string {
+  const engine = app.engine;
+  const stageMeta = STAGES[level.stage];
+  const poolSubs = [...new Set([...level.pool, ...Object.keys(level.seeds)])]
+    .map((id) => SUBSTANCE_MAP[id])
+    .filter((s): s is NonNullable<typeof s> => !!s);
+  const chips = poolSubs
+    .map(
+      (sub) =>
+        `<span class="el-chip" style="--c:${sub.accent}"><b>${escapeHtml(sub.displayFormula)}</b>${escapeHtml(sub.nameZh)}</span>`
+    )
+    .join('');
+  const reactions = level.allowedReactions
+    .map((rid) => engine.getReaction(rid))
+    .filter((r): r is NonNullable<typeof r> => !!r);
+  const reactionLines = reactions.length
+    ? reactions.map((r) => `<span class="eq-chip">${escapeHtml(r.equation)}</span>`).join('')
+    : '<span class="muted">本关以原子成键与分子匹配消除为主</span>';
+
+  return `
+    <div class="modal-head intro-head">
+      <span class="eyebrow">LEVEL BRIEFING · LV.${level.id} · STAGE ${level.stage}</span>
+      <h2>${escapeHtml(level.name)}</h2>
+      <p class="modal-sub">${escapeHtml(level.tag)} · ${escapeHtml(stageMeta?.name ?? '')}</p>
+    </div>
+    <p class="intro-brief">${escapeHtml(level.brief)}</p>
+    <div class="intro-section">
+      <h4>${icon('spark', 14)} 本关新内容</h4>
+      <ul class="intro-unlocks">
+        ${level.unlocks.map((u) => `<li>${escapeHtml(u)}</li>`).join('')}
+      </ul>
+    </div>
+    <div class="intro-grid">
+      <div class="intro-block">
+        <h4>棋盘物质</h4>
+        <div class="chip-row">${chips}</div>
+      </div>
+      <div class="intro-block">
+        <h4>环境与开放反应</h4>
+        <div class="chip-row">${level.ambientConditions.length ? conditionChips(level.ambientConditions) : '<span class="chip chip-muted">无常驻环境</span>'}</div>
+        <div class="chip-row intro-reactions">${reactionLines}</div>
+      </div>
+    </div>
+    <div class="result-tip intro-tip">${icon('info', 15)}<span>${escapeHtml(level.tip)}</span></div>
+    <div class="intro-controls">
+      <b>操作</b>
+      <span>鼠标 / 触摸：点击两个相邻棋子，或按住棋子向相邻方向滑动。</span>
+      <span>键盘：方向键移动光标，空格 / 回车选中；已选中时按方向键直接与相邻棋子交换，Esc 取消。</span>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-primary btn-lg" data-modal-action="intro-start">${icon('play', 18)} 开始实验</button>
+      <span class="intro-foot">${level.moves} 步 · 三星目标：完成主目标 / 剩余步数 ≥ ${level.twoStarMovesLeft} / 额外挑战</span>
+    </div>`;
+}
+
 export function settingsModalHtml(app: App, confirmReset: boolean): string {
   const save = app.save;
   const cleared = Object.values(save.levels).filter((r) => r.cleared).length;
   const stars = Object.values(save.levels).reduce((sum, r) => sum + r.stars, 0);
   const sound = app.audio.isEnabled;
+  const fast = save.settings.animationSpeed === 'fast';
+  const shake = save.settings.screenShake;
+  const resume = save.resume;
   return `
     <div class="modal-head">
       <span class="eyebrow">SETTINGS</span>
@@ -139,8 +198,22 @@ export function settingsModalHtml(app: App, confirmReset: boolean): string {
       </div>
       <div class="setting-row">
         <div class="setting-text">
+          <b>动画速度</b>
+          <p>当前：${fast ? '快速' : '标准'}。快速模式缩短连锁演出等待与粒子停留，长连锁更利落；标准模式保留完整节奏。</p>
+        </div>
+        <button class="btn btn-sm ${fast ? 'btn-accent' : ''}" data-modal-action="toggle-animation">${fast ? '切回标准' : '切换快速'}</button>
+      </div>
+      <div class="setting-row">
+        <div class="setting-text">
+          <b>镜头震动</b>
+          <p>${shake ? '已开启' : '已关闭（减少眩晕）'}。爆炸、电链与核冲击时的镜头震动；关闭后仍保留闪光与粒子反馈。</p>
+        </div>
+        <button class="switch ${shake ? 'on' : ''}" role="switch" aria-checked="${shake}" aria-label="镜头震动开关" data-modal-action="toggle-shake"><span></span></button>
+      </div>
+      <div class="setting-row">
+        <div class="setting-text">
           <b>本地存档</b>
-          <p>进度保存在浏览器 LocalStorage：已通关 ${cleared} / ${TOTAL_LEVELS} 关，累计 ${stars} / ${TOTAL_LEVELS * 3} 星，图鉴 ${app.codexSet.size} / ${SUBSTANCES.length} 种物质。刷新页面后自动恢复。</p>
+          <p>进度保存在浏览器 LocalStorage：已通关 ${cleared} / ${TOTAL_LEVELS} 关，累计 ${stars} / ${TOTAL_LEVELS * 3} 星，图鉴 ${app.codexSet.size} / ${SUBSTANCES.length} 种物质。${resume ? `有一局进行中的 Lv.${resume.levelId}（剩余 ${resume.movesLeft} 步）已保存，可在主菜单「继续实验」恢复同一棋盘。` : '刷新页面后可继续上次关卡。'}</p>
         </div>
         <span class="badge badge-ok">自动保存</span>
       </div>

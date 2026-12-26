@@ -92,6 +92,8 @@ export function reactionKindLabel(kind: string): string {
       return '金属腐蚀 / 电子转移';
     case 'neutralization':
       return '酸碱中和';
+    case 'disproportionation':
+      return '歧化反应 / 氧化还原';
     case 'synthesis':
       return '合成 / 络合';
     case 'nuclear-fission':

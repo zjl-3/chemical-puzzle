@@ -21,6 +21,7 @@ import { ChemistryEngine } from '../chemistry/engine';
 import { EnvironmentSystem } from '../environment';
 import { ChainReactionSystem, type ChainConfig, type ChainOutcome, type ReactionRecord } from '../chain';
 import { createCounters, evaluateGoal, type GoalProgress, type RunCounters } from '../goals';
+import { createStatefulRng, randomSeed, type StatefulRng } from '../rng';
 import { CONDUCTIVE_MIN, DEFAULT_TEMP, type BoardSnapshot, type Pos, type Tile, type TileGrid } from '../chemistry/types';
 import type { LevelDef } from '../../data/levels';
 
@@ -70,6 +71,37 @@ export interface ControllerOptions {
   rng?: Rng;
   grid?: TileGrid;
   env?: EnvironmentSystem;
+  /** 从存档快照恢复一局游戏（棋盘、环境、计数、随机数状态） */
+  restore?: SessionSnapshot;
+}
+
+export interface SavedTile {
+  species: string;
+  charge: number;
+}
+
+/** 单局进行中的可序列化快照（用于刷新 / 关闭页面后继续同一局） */
+export interface SessionSnapshot {
+  levelId: number;
+  grid: Array<Array<SavedTile | null>>;
+  temp: number[][];
+  movesLeft: number;
+  score: number;
+  outcome: GameOutcome;
+  stars: number;
+  counters: RunCounters;
+  /** 逻辑随机数内部状态（仅默认随机源时存在） */
+  rngState?: number;
+  savedAt: number;
+}
+
+function cloneCounters(counters: RunCounters): RunCounters {
+  return {
+    ...counters,
+    produced: { ...counters.produced },
+    cleared: { ...counters.cleared },
+    reactions: { ...counters.reactions }
+  };
 }
 
 const EMPTY_STATS: MoveStats = {
@@ -98,17 +130,65 @@ export class GameController {
   stars = 0;
 
   private readonly isMatchable = (species: string): boolean => this.engine.getSubstance(species)?.matchable ?? false;
+  private readonly rngStateController: StatefulRng | null;
 
   constructor(level: LevelDef, engine: ChemistryEngine, options: ControllerOptions = {}) {
     this.level = level;
     this.engine = engine;
-    this.rng = options.rng ?? Math.random;
+    if (options.rng) {
+      this.rng = options.rng;
+      this.rngStateController = null;
+    } else {
+      const stateful = createStatefulRng(options.restore?.rngState ?? randomSeed());
+      this.rngStateController = stateful;
+      this.rng = () => stateful.next();
+    }
+
+    const restore = options.restore;
+    if (restore) {
+      const size = restore.grid.length || SIZE;
+      this.grid = restore.grid.map((row) => row.map((cell) => (cell ? createTile(cell.species, cell.charge) : null)));
+      this.env = options.env ?? new EnvironmentSystem(size);
+      this.env.temp = restore.temp.map((row) => row.slice());
+      this.movesLeft = restore.movesLeft;
+      this.score = restore.score;
+      this.outcome = restore.outcome;
+      this.stars = restore.stars;
+      this.counters = cloneCounters(restore.counters);
+      this.counters.movesLeft = this.movesLeft;
+      this.chain = new ChainReactionSystem(this.engine, this.env);
+      return;
+    }
+
     this.movesLeft = level.moves;
     this.counters = createCounters(this.movesLeft);
     const size = options.grid ? options.grid.length : SIZE;
     this.env = options.env ?? new EnvironmentSystem(size);
     this.chain = new ChainReactionSystem(this.engine, this.env);
     this.grid = options.grid ? cloneGrid(options.grid) : this.buildInitialBoard();
+  }
+
+  /** 导出当前对局的可序列化快照（用于存档 / 刷新恢复） */
+  serializeSession(): SessionSnapshot {
+    return {
+      levelId: this.level.id,
+      grid: this.grid.map((row) =>
+        row.map((cell) => (cell ? { species: cell.species, charge: cell.charge } : null))
+      ),
+      temp: this.env.snapshot(),
+      movesLeft: this.movesLeft,
+      score: this.score,
+      outcome: this.outcome,
+      stars: this.stars,
+      counters: cloneCounters(this.counters),
+      ...(this.rngStateController ? { rngState: this.rngStateController.getState() } : {}),
+      savedAt: Date.now()
+    };
+  }
+
+  /** 从快照恢复一局游戏 */
+  static restore(level: LevelDef, engine: ChemistryEngine, snapshot: SessionSnapshot, options: ControllerOptions = {}): GameController {
+    return new GameController(level, engine, { ...options, restore: snapshot });
   }
 
   get chainConfig(): ChainConfig {

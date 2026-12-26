@@ -114,6 +114,123 @@ describe('本地存档系统（v2）', () => {
     expect('inventory' in save).toBe(false);
   });
 
+  it('设置项默认值与清洗：动画速度 / 镜头震动 / 导览记录', () => {
+    const save = createDefaultSave(opts);
+    expect(save.settings).toEqual({ sound: true, animationSpeed: 'normal', screenShake: true });
+    expect(save.resume).toBeNull();
+    expect(save.introSeen).toEqual([]);
+
+    const dirty = sanitizeSave(
+      {
+        settings: { sound: false, animationSpeed: 'fast', screenShake: false },
+        introSeen: [1, 1, 2, 99, 'x', 0, 3]
+      },
+      opts
+    );
+    expect(dirty.settings).toEqual({ sound: false, animationSpeed: 'fast', screenShake: false });
+    expect(dirty.introSeen).toEqual([1, 2, 3]);
+
+    const fallback = sanitizeSave({ settings: { animationSpeed: 'warp', screenShake: 'nope' } }, opts);
+    expect(fallback.settings).toEqual({ sound: true, animationSpeed: 'normal', screenShake: true });
+  });
+
+  it('进行中的单局快照可以保存 / 读取，损坏或未知物质快照被安全丢弃', () => {
+    const grid = Array.from({ length: 8 }, () => Array.from({ length: 8 }, () => ({ species: 'H2O', charge: 0 })));
+    grid[0][0] = { species: 'Zn', charge: 2 } as { species: string; charge: number };
+    grid[1][1] = null as unknown as { species: string; charge: number };
+    const resume = {
+      levelId: 4,
+      grid,
+      temp: Array.from({ length: 8 }, () => new Array(8).fill(20)),
+      movesLeft: 17,
+      score: 3200,
+      outcome: 'playing',
+      stars: 0,
+      counters: {
+        produced: { H2: 2, H2O: 3 },
+        cleared: { NaCl: 4 },
+        reactions: { cl2_naoh: 1 },
+        reactionsTotal: 2,
+        chains: 1,
+        bestChain: 3,
+        electricChains: 1,
+        electricCleared: 4,
+        nuclear: 0,
+        fissionCount: 0,
+        fusionCount: 0,
+        combos: 2,
+        movesLeft: 17
+      },
+      rngState: 123456,
+      savedAt: 123
+    };
+    const save = sanitizeSave({ resume }, opts);
+    expect(save.resume).not.toBeNull();
+    expect(save.resume?.levelId).toBe(4);
+    expect(save.resume?.movesLeft).toBe(17);
+    expect(save.resume?.grid[0][0]).toEqual({ species: 'Zn', charge: 2 });
+    expect(save.resume?.grid[1][1]).toBeNull();
+    expect(save.resume?.counters.produced.H2O).toBe(3);
+    expect(save.resume?.rngState).toBe(123456);
+
+    // 未知物质 → 整局快照丢弃
+    const badSpecies = JSON.parse(JSON.stringify(resume));
+    badSpecies.grid[0][1] = { species: 'UNKNOWN', charge: 0 };
+    expect(sanitizeSave({ resume: badSpecies }, opts).resume).toBeNull();
+    // 已结束对局不恢复
+    expect(sanitizeSave({ resume: { ...resume, outcome: 'cleared' } }, opts).resume).toBeNull();
+    // 步数为 0 / 棋盘尺寸异常 / 空棋盘丢弃
+    expect(sanitizeSave({ resume: { ...resume, movesLeft: 0 } }, opts).resume).toBeNull();
+    expect(sanitizeSave({ resume: { ...resume, grid: grid.slice(0, 4) } }, opts).resume).toBeNull();
+    expect(
+      sanitizeSave({ resume: { ...resume, grid: Array.from({ length: 8 }, () => new Array(8).fill(null)) } }, opts).resume
+    ).toBeNull();
+    // 温度越界被夹紧，非法电荷被夹紧
+    const extreme = JSON.parse(JSON.stringify(resume));
+    extreme.temp[0][0] = 99999;
+    extreme.grid[0][0].charge = 99;
+    const clamped = sanitizeSave({ resume: extreme }, opts).resume!;
+    expect(clamped.temp[0][0]).toBe(1500);
+    expect(clamped.grid[0][0]?.charge).toBe(3);
+  });
+
+  it('带进行中快照的存档往返读取后仍可恢复同一局', () => {
+    const storage = new MemoryStorage();
+    const save = createDefaultSave(opts);
+    save.unlockedLevel = 3;
+    save.lastLevel = 2;
+    save.resume = {
+      levelId: 2,
+      grid: Array.from({ length: 8 }, () => Array.from({ length: 8 }, () => ({ species: 'H', charge: 0 }))),
+      temp: Array.from({ length: 8 }, () => new Array(8).fill(20)),
+      movesLeft: 12,
+      score: 480,
+      outcome: 'playing',
+      stars: 0,
+      counters: {
+        produced: { H2: 1 },
+        cleared: {},
+        reactions: {},
+        reactionsTotal: 0,
+        chains: 0,
+        bestChain: 0,
+        electricChains: 0,
+        electricCleared: 0,
+        nuclear: 0,
+        fissionCount: 0,
+        fusionCount: 0,
+        combos: 1,
+        movesLeft: 12
+      },
+      savedAt: 1
+    };
+    saveGame(storage, save);
+    const loaded = loadSave(storage, opts);
+    expect(loaded.save.resume?.levelId).toBe(2);
+    expect(loaded.save.resume?.movesLeft).toBe(12);
+    expect(loaded.save.resume?.grid[7][7]).toEqual({ species: 'H', charge: 0 });
+  });
+
   it('v1 旧版存档自动迁移：保留关卡 / 图鉴 / 设置，丢弃旧库存与实验台数据', () => {
     const storage = new MemoryStorage();
     const legacy = {

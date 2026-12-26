@@ -3,8 +3,12 @@
  * 保存：解锁关卡、各关成绩（星级/最佳分数）、图鉴解锁、设置、累计反应次数、上次游玩关卡。
  * 具有版本号（v2：移除旧版库存 / 实验台数据）、v1→v2 迁移、字段清洗与损坏存档恢复（备份原文到 .backup 键）。
  */
+import type { SessionSnapshot } from './game/GameController';
+import type { RunCounters } from './goals';
+
 export const SAVE_KEY = 'chem-reaction-lab.save';
 export const SAVE_VERSION = 2;
+export const GRID_SIZE = 8;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -18,8 +22,14 @@ export interface LevelRecord {
   bestScore: number;
 }
 
+export type AnimationSpeed = 'normal' | 'fast';
+
 export interface GameSettings {
   sound: boolean;
+  /** 演出速度：normal 标准 / fast 快速（缩短连锁动画等待） */
+  animationSpeed: AnimationSpeed;
+  /** 镜头震动开关（关闭可减少眩晕 / 适配 prefers-reduced-motion） */
+  screenShake: boolean;
 }
 
 export interface SaveData {
@@ -32,6 +42,10 @@ export interface SaveData {
   codex: string[];
   settings: GameSettings;
   totalReactions: number;
+  /** 进行中的单局快照（刷新 / 退出后“继续游戏”恢复同一棋盘） */
+  resume: SessionSnapshot | null;
+  /** 已看过关卡开场导览的关卡编号 */
+  introSeen: number[];
   updatedAt: number;
 }
 
@@ -56,8 +70,10 @@ export function createDefaultSave(opts: Pick<SaveLoadOptions, 'defaultCodex'>): 
     lastLevel: 1,
     levels: {},
     codex: [...opts.defaultCodex],
-    settings: { sound: true },
+    settings: { sound: true, animationSpeed: 'normal', screenShake: true },
     totalReactions: 0,
+    resume: null,
+    introSeen: [],
     updatedAt: Date.now()
   };
 }
@@ -70,6 +86,99 @@ function toInt(value: unknown, fallback: number, min: number, max: number): numb
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function sanitizeCounterMap(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [key, raw] of Object.entries(asRecord(value))) {
+    const n = toInt(raw, 0, 0, 9_999_999);
+    if (n > 0) out[key] = n;
+  }
+  return out;
+}
+
+function sanitizeCounters(raw: unknown, movesLeft: number): RunCounters {
+  const src = asRecord(raw);
+  return {
+    produced: sanitizeCounterMap(src.produced),
+    cleared: sanitizeCounterMap(src.cleared),
+    reactions: sanitizeCounterMap(src.reactions),
+    reactionsTotal: toInt(src.reactionsTotal, 0, 0, 9_999_999),
+    chains: toInt(src.chains, 0, 0, 9_999_999),
+    bestChain: toInt(src.bestChain, 0, 0, 999),
+    electricChains: toInt(src.electricChains, 0, 0, 9_999_999),
+    electricCleared: toInt(src.electricCleared, 0, 0, 9_999_999),
+    nuclear: toInt(src.nuclear, 0, 0, 9_999_999),
+    fissionCount: toInt(src.fissionCount, 0, 0, 9_999_999),
+    fusionCount: toInt(src.fusionCount, 0, 0, 9_999_999),
+    combos: toInt(src.combos, 0, 0, 9_999_999),
+    movesLeft
+  };
+}
+
+/** 清洗进行中的单局快照；任何结构不合法 / 未知物质 / 已结束对局都返回 null */
+function sanitizeResume(raw: unknown, known: Set<string>, totalLevels: number): SessionSnapshot | null {
+  const src = asRecord(raw);
+  const levelId = toInt(src.levelId, 0, 0, totalLevels);
+  if (levelId < 1) return null;
+  if (src.outcome !== 'playing') return null;
+  const rawGrid = Array.isArray(src.grid) ? src.grid : null;
+  if (!rawGrid || rawGrid.length !== GRID_SIZE) return null;
+
+  const grid: SessionSnapshot['grid'] = [];
+  let tileCount = 0;
+  for (let r = 0; r < GRID_SIZE; r += 1) {
+    const rawRow = Array.isArray(rawGrid[r]) ? (rawGrid[r] as unknown[]) : null;
+    if (!rawRow || rawRow.length !== GRID_SIZE) return null;
+    const row: SessionSnapshot['grid'][number] = [];
+    for (let c = 0; c < GRID_SIZE; c += 1) {
+      const cell = rawRow[c];
+      if (cell === null || cell === undefined) {
+        row.push(null);
+        continue;
+      }
+      const rec = asRecord(cell);
+      const species = typeof rec.species === 'string' ? rec.species : '';
+      if (!known.has(species)) return null;
+      row.push({ species, charge: toInt(rec.charge, 0, 0, 3) });
+      tileCount += 1;
+    }
+    grid.push(row);
+  }
+  if (tileCount === 0) return null;
+
+  const rawTemp = Array.isArray(src.temp) ? src.temp : [];
+  const temp: number[][] = [];
+  for (let r = 0; r < GRID_SIZE; r += 1) {
+    const row: number[] = [];
+    const rawRow = Array.isArray(rawTemp[r]) ? (rawTemp[r] as unknown[]) : [];
+    for (let c = 0; c < GRID_SIZE; c += 1) {
+      const value = Number(rawRow[c]);
+      row.push(Number.isFinite(value) ? Math.min(1500, Math.max(-120, Math.round(value))) : 20);
+    }
+    temp.push(row);
+  }
+
+  const movesLeft = toInt(src.movesLeft, 0, 0, 9999);
+  if (movesLeft < 1) return null;
+  const score = toInt(src.score, 0, 0, 1_000_000_000);
+  const stars = toInt(src.stars, 0, 0, 3);
+  const counters = sanitizeCounters(src.counters, movesLeft);
+  const rngState =
+    typeof src.rngState === 'number' && Number.isFinite(src.rngState) ? (src.rngState >>> 0) : undefined;
+
+  return {
+    levelId,
+    grid,
+    temp,
+    movesLeft,
+    score,
+    outcome: 'playing',
+    stars,
+    counters,
+    ...(rngState !== undefined ? { rngState } : {}),
+    savedAt: typeof src.savedAt === 'number' && Number.isFinite(src.savedAt) ? src.savedAt : Date.now()
+  };
 }
 
 /** 清洗任意来源的存档数据：保证结构完整、数值合法、只保留已知物质 id */
@@ -101,6 +210,21 @@ export function sanitizeSave(raw: unknown, opts: SaveLoadOptions, defaults?: Sav
 
   const rawSettings = asRecord(src.settings);
   const sound = typeof rawSettings.sound === 'boolean' ? rawSettings.sound : base.settings.sound;
+  const animationSpeed: AnimationSpeed = rawSettings.animationSpeed === 'fast' ? 'fast' : 'normal';
+  const screenShake =
+    typeof rawSettings.screenShake === 'boolean' ? rawSettings.screenShake : base.settings.screenShake;
+
+  const introSet = new Set<number>();
+  if (Array.isArray(src.introSeen)) {
+    for (const item of src.introSeen) {
+      if (typeof item === 'number' && Number.isInteger(item) && item >= 1 && item <= opts.totalLevels) {
+        introSet.add(item);
+      }
+    }
+  }
+  const introSeen = [...introSet].sort((a, b) => a - b);
+
+  const resume = sanitizeResume(src.resume, known, opts.totalLevels);
 
   return {
     version: SAVE_VERSION,
@@ -108,8 +232,10 @@ export function sanitizeSave(raw: unknown, opts: SaveLoadOptions, defaults?: Sav
     lastLevel,
     levels,
     codex,
-    settings: { sound },
+    settings: { sound, animationSpeed, screenShake },
     totalReactions: toInt(src.totalReactions, 0, 0, 9_999_999),
+    resume,
+    introSeen,
     updatedAt: typeof src.updatedAt === 'number' && Number.isFinite(src.updatedAt) ? src.updatedAt : Date.now()
   };
 }

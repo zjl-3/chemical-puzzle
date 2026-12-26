@@ -87,6 +87,7 @@ export type ReactionKind =
   | 'violent'
   | 'corrosion'
   | 'neutralization'
+  | 'disproportionation'
   | 'synthesis'
   | 'nuclear-fission'
   | 'nuclear-fusion';

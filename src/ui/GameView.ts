@@ -128,6 +128,7 @@ export class GameView {
             <span class="legend-item"><i class="legend-dot legend-reaction"></i>可立即发生的反应（连线 + 角标）</span>
             <span class="legend-item"><i class="legend-dot legend-match"></i>选中后：可交换并可成键/消除</span>
             <span class="legend-item"><i class="legend-dot legend-heat"></i>局部高温 / 带电导体</span>
+            <span class="legend-item legend-kbd">键盘：方向键移动光标 · 空格 / 回车选中 · 选中后方向键交换 · Esc 取消</span>
           </div>
           <p class="board-help" id="board-help">${escapeHtml(level.tip)}</p>
         </div>
@@ -241,7 +242,11 @@ export class GameView {
       },
       onTileSelected: () => {
         this.app.audio.play('select');
-      }
+      },
+      getPreferences: () => ({
+        animSpeed: this.app.save.settings.animationSpeed === 'fast' ? 0.6 : 1,
+        shake: this.app.save.settings.screenShake
+      })
     };
 
     const boardScene = new BoardScene(bridge);

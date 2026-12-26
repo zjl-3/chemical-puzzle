@@ -14,6 +14,7 @@ import {
   recordLevelClear,
   saveGame,
   totalStars,
+  type AnimationSpeed,
   type SaveData,
   type StorageLike
 } from '../core/progress';
@@ -92,6 +93,8 @@ export class App {
   private sessionResultShown = false;
   private sessionUnlocks: string[] = [];
   private outcomeTimer: number | null = null;
+  private introTimer: number | null = null;
+  private introDone = false;
   private bannerQueue: Array<{ html: string; kind: string }> = [];
   private bannerBusy = false;
   private saveFailWarned = false;
@@ -174,6 +177,11 @@ export class App {
       window.clearTimeout(this.outcomeTimer);
       this.outcomeTimer = null;
     }
+    if (this.introTimer !== null) {
+      window.clearTimeout(this.introTimer);
+      this.introTimer = null;
+    }
+    this.introDone = false;
     if (this.gameView) {
       this.gameView.dispose();
       this.gameView = null;
@@ -204,7 +212,18 @@ export class App {
     renderCodex(this, this.els.codex);
   }
 
-  startLevel(levelId: number): void {
+  /** 继续上次游戏：若存在进行中的单局快照则恢复同一棋盘，否则进入上次关卡重新开始 */
+  continueGame(): void {
+    const resume = this.save.resume;
+    if (resume && resume.levelId <= this.save.unlockedLevel && LEVEL_MAP[resume.levelId]) {
+      this.startLevel(resume.levelId, { resume: true });
+      return;
+    }
+    const levelId = Math.min(this.save.unlockedLevel, Math.max(1, this.save.lastLevel));
+    this.startLevel(levelId);
+  }
+
+  startLevel(levelId: number, options: { resume?: boolean } = {}): void {
     const level = LEVEL_MAP[levelId];
     if (!level) return;
     if (levelId > this.save.unlockedLevel) {
@@ -214,17 +233,59 @@ export class App {
     if (this.modalOpen) this.closeModal();
     this.disposePlay();
 
-    this.session = new GameController(level, this.engine);
+    const saved =
+      options.resume && this.save.resume && this.save.resume.levelId === levelId && this.save.resume.outcome === 'playing'
+        ? this.save.resume
+        : null;
+    const restored = !!saved;
+    this.session = saved ? GameController.restore(level, this.engine, saved) : new GameController(level, this.engine);
     this.sessionResultShown = false;
     this.sessionUnlocks = [];
     this.save.lastLevel = levelId;
     this.save.unlockedLevel = Math.max(this.save.unlockedLevel, levelId);
     // 本关棋盘上会出现的物质视为已遇见（图鉴可点击查看）
     this.unlockSpecies([...new Set([...level.pool, ...Object.keys(level.seeds)])]);
+    this.save.resume = this.session.serializeSession();
     this.persist();
 
     this.applyScreenVisibility('game');
     this.gameView = new GameView(this, this.session);
+
+    // 首次进入某关：展示开场导览（本关新物质 / 新机制 / 操作说明），可屏蔽动画期间点击
+    if (!restored && !this.save.introSeen.includes(levelId)) {
+      const controller = this.session;
+      const view = this.gameView;
+      this.introTimer = window.setTimeout(() => {
+        this.introTimer = null;
+        if (this.session !== controller || this.gameView !== view || this.modalOpen) return;
+        this.showLevelIntroModal(controller, view);
+      }, 220);
+    }
+  }
+
+  private showLevelIntroModal(controller: GameController, view: GameView): void {
+    if (this.introDone) return;
+    this.introDone = true;
+    view.lockBoard();
+    const level = controller.level;
+    const html = Modals.levelIntroModalHtml(this, level);
+    this.bindModalActions(
+      html,
+      {
+        'intro-start': () => {
+          if (!this.save.introSeen.includes(level.id)) this.save.introSeen.push(level.id);
+          this.persist();
+          this.closeModal();
+        }
+      },
+      {
+        dismissible: false,
+        className: 'intro-modal',
+        onClose: () => {
+          if (this.gameView === view) view.setOverlay(false);
+        }
+      }
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -264,6 +325,16 @@ export class App {
     this.save.settings.sound = enabled;
     this.persist();
     if (enabled) this.audio.play('select');
+  }
+
+  setAnimationSpeed(speed: AnimationSpeed): void {
+    this.save.settings.animationSpeed = speed;
+    this.persist();
+  }
+
+  setScreenShake(enabled: boolean): void {
+    this.save.settings.screenShake = enabled;
+    this.persist();
   }
 
   resetProgress(): void {
@@ -313,6 +384,7 @@ export class App {
       }, 260);
     }
 
+    this.save.resume = controller.outcome === 'playing' ? controller.serializeSession() : null;
     this.persist();
     this.scheduleOutcomeCheck();
   }
@@ -350,10 +422,12 @@ export class App {
       extras.nextLevel = record.nextLevel;
       extras.isNewBest = record.newBest;
       extras.newlyUnlocked = [...this.sessionUnlocks];
+      this.save.resume = null;
       this.audio.play('levelComplete');
       this.persist();
     } else {
       this.sessionResultShown = true;
+      this.save.resume = null;
       this.audio.play('fail');
       this.persist();
     }
@@ -464,6 +538,14 @@ export class App {
         {
           'toggle-sound': () => {
             this.setSound(!this.audio.isEnabled);
+            render();
+          },
+          'toggle-animation': () => {
+            this.setAnimationSpeed(this.save.settings.animationSpeed === 'fast' ? 'normal' : 'fast');
+            render();
+          },
+          'toggle-shake': () => {
+            this.setScreenShake(!this.save.settings.screenShake);
             render();
           },
           reset: () => {

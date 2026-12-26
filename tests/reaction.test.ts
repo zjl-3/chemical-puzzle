@@ -113,6 +113,29 @@ describe('ReactionSystem：反应执行、配比消耗、产物原位生成', ()
     expect(env.tempAt(exec.center)).toBe(90);
   });
 
+  it('Cl₂ + 2NaOH → NaCl + NaClO + H₂O：歧化反应 3 个棋子原位生成 3 个产物，原子守恒', () => {
+    const rows = emptyGrid();
+    rows[3][2] = 'Cl2';
+    rows[3][3] = 'NaOH';
+    rows[3][4] = 'NaOH';
+    const grid = makeGrid(rows);
+    const env = new EnvironmentSystem(8);
+    const reactor = new ReactionSystem(engine, env);
+    const before = countAtoms(grid, compositionOf);
+    const inst = engine.findNextReaction(grid, env, { allowed: ['cl2_naoh'], ambient: [] });
+    expect(inst?.reaction.id).toBe('cl2_naoh');
+    const exec = reactor.executeReaction(inst!, grid);
+    expect(exec.consumed).toEqual({ Cl2: 1, NaOH: 2 });
+    expect(exec.produced).toEqual({ NaCl: 1, NaClO: 1, H2O: 1 });
+    expect(exec.productCells).toHaveLength(3);
+    expect(exec.clearedByBlast).toHaveLength(0);
+    expect(exec.effects.some((e) => e.type === 'disproportionation')).toBe(true);
+    expect(env.tempAt(exec.center)).toBe(130);
+    expect(countAtoms(grid, compositionOf)).toEqual(before);
+    const species = grid.flat().filter(Boolean).map((t) => t!.species).sort();
+    expect(species).toEqual(['H2O', 'NaCl', 'NaClO']);
+  });
+
   it('H₂SO₄ + 2NaOH → Na₂SO₄ + 2H₂O：严格按 1:2 化学计量消耗 3 个棋子生成 3 个棋子', () => {
     const rows = emptyGrid();
     rows[2][2] = 'H2SO4';

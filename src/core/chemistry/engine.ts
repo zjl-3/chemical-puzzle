@@ -70,6 +70,7 @@ const VALID_KINDS: ReactionKind[] = [
   'violent',
   'corrosion',
   'neutralization',
+  'disproportionation',
   'synthesis',
   'nuclear-fission',
   'nuclear-fusion'

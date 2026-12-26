@@ -269,6 +269,36 @@ describe('ChemistryEngine：配比、条件与催化剂', () => {
     expect(engine.canReactNow('cs_water', grid, envLocal, { allowed: ALL_REACTIONS, ambient: [] })).toBe(true);
   });
 
+  it('氯气与氢氧化钠歧化：1:2 配比，1 个 NaOH 不反应、2 个连通 NaOH 才触发', () => {
+    const grid = makeGrid([
+      ['Cl2', 'NaOH', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.']
+    ]);
+    const envLocal = new EnvironmentSystem(8);
+    const ctx = { allowed: ['cl2_naoh'], ambient: [] };
+    expect(engine.canReactNow('cl2_naoh', grid, envLocal, ctx)).toBe(false);
+    setCell(grid, 1, 1, 'NaOH');
+    expect(engine.canReactNow('cl2_naoh', grid, envLocal, ctx)).toBe(true);
+    // 1 个 Cl₂ 与 1 个 NaOH 不足以生成 1 份产物：反应物系数必须全部满足
+    const oneBase = makeGrid([
+      ['Cl2', 'NaOH', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.'],
+      ['.', '.', '.', '.', '.', '.', '.', '.']
+    ]);
+    expect(engine.canReactNow('cl2_naoh', oneBase, envLocal, ctx)).toBe(false);
+  });
+
   it('关卡 allowed 列表限制：未开放的反应即使条件满足也不会被选中', () => {
     const grid = makeGrid([
       ['Zn', 'HCl', 'HCl', '.', '.', '.', '.', '.'],
@@ -304,6 +334,7 @@ describe('LevelSystem：关卡数据与可完成性静态校验', () => {
       expect(matchableKinds.size, `L${level.id} 至少 2 种可匹配物质`).toBeGreaterThanOrEqual(2);
       expect(level.twoStarMovesLeft).toBeLessThanOrEqual(level.moves);
       expect(level.goals.length).toBeGreaterThan(0);
+      expect(level.unlocks.length, `L${level.id} 导览要点`).toBeGreaterThanOrEqual(2);
     }
   });
 

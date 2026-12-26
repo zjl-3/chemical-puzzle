@@ -51,6 +51,12 @@ export const REACTION_TYPES: ReactionTypeInfo[] = [
     description: '酸与碱按化学计量比反应生成盐和水，同时放出热量。'
   },
   {
+    id: 'disproportionation',
+    nameZh: '歧化反应',
+    nameEn: 'Disproportionation',
+    description: '同一元素在反应中同时发生氧化和还原：一部分原子化合价升高，另一部分化合价降低。例如氯气与氢氧化钠反应生成氯化钠和次氯酸钠。'
+  },
+  {
     id: 'displacement',
     nameZh: '置换反应',
     nameEn: 'Displacement reaction',

@@ -1,0 +1,23 @@
+id,role,type,description,size/ratio,style line ref,source
+board-backdrop,environment background,procedural-canvas,deep navy laboratory board with inset rounded cells and thin cyan-blue borders,720x720 1:1,FORMULA,procedural-canvas
+cell-grid,board tiles,procedural-canvas,64 inset rounded cells with subtle line and low-glare fill,80px cell 1:1,FORMULA,procedural-canvas
+tile-elements,piece sprites,procedural-canvas,8 element atom tiles with orbital ellipse and atomic number,160px 1:1,FORMULA,procedural-canvas
+tile-molecules,piece sprites,procedural-canvas,16 molecule and compound tiles with real connected atom graph or formula badge,160px 1:1,FORMULA,procedural-canvas
+tile-props,piece sprites,procedural-canvas,8 special prop and catalyst tiles with unique icons and Chinese labels,160px 1:1,FORMULA,procedural-canvas
+fx-spark,particle fx,procedural-canvas,radial additive spark particle for bursts,64px 1:1,FORMULA,procedural-canvas
+fx-shock,particle fx,procedural-canvas,white shockwave ring scaled and tinted per reaction kind,256px 1:1,FORMULA,procedural-canvas
+fx-glow,particle fx,procedural-canvas,radial additive glow for explosions and synthesis,128px 1:1,FORMULA,procedural-canvas
+fx-lightning,particle fx,procedural-graphics,jagged lightning polylines with glow pass for electric chains,dynamic,FORMULA,procedural-graphics
+fx-heat-overlay,environment fx,procedural-graphics,additive heat and cold and charge cell overlays,80px cell 1:1,FORMULA,procedural-graphics
+ui-icons,ui icons,procedural-svg,inline SVG menu and HUD icons,24x24 1:1,FORMULA,procedural-svg
+ui-menu-art,decoration,procedural-svg,animated hex molecular ring decorative SVG,320x320 1:1,FORMULA,procedural-svg
+sfx-swap,audio sfx,procedural-webaudio,short triangle slide for swapping pieces,dynamic,FORMULA,procedural-webaudio
+sfx-match,audio sfx,procedural-webaudio,two-tone triangle chime for matches,dynamic,FORMULA,procedural-webaudio
+sfx-bond,audio sfx,procedural-webaudio,rising triad chime for atom bonding,dynamic,FORMULA,procedural-webaudio
+sfx-reaction,audio sfx,procedural-webaudio,layered sine arpeggio for chemical reactions,dynamic,FORMULA,procedural-webaudio
+sfx-electric,audio sfx,procedural-webaudio,sawtooth and square arc crackle for electric chains,dynamic,FORMULA,procedural-webaudio
+sfx-nuclear,audio sfx,procedural-webaudio,low sawtooth rumble and sine sweep for nuclear shock,dynamic,FORMULA,procedural-webaudio
+sfx-chain,audio sfx,procedural-webaudio,ascending five-note chain flourish,dynamic,FORMULA,procedural-webaudio
+sfx-unlock,audio sfx,procedural-webaudio,four-note codex unlock chime,dynamic,FORMULA,procedural-webaudio
+sfx-level-complete,audio sfx,procedural-webaudio,rising completion arpeggio,dynamic,FORMULA,procedural-webaudio
+sfx-fail,audio sfx,procedural-webaudio,descending three-note failure phrase,dynamic,FORMULA,procedural-webaudio

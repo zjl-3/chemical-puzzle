@@ -80,6 +80,34 @@ export const REACTIONS: ReactionSpec[] = [
     abstraction: '1 个 H₂ 与 1 个 Cl₂ 相邻并满足点燃条件，即生成 2 个 HCl 棋子。HCl 在本作中以盐酸（水溶液）形式表现。'
   },
   {
+    id: 'cl2_naoh',
+    nameZh: '氯气与氢氧化钠（歧化）',
+    nameEn: 'Disproportionation of chlorine in alkali',
+    equation: 'Cl₂ + 2NaOH → NaCl + NaClO + H₂O',
+    reactants: [
+      { species: 'Cl2', coeff: 1 },
+      { species: 'NaOH', coeff: 2 }
+    ],
+    products: [
+      { species: 'NaCl', coeff: 1 },
+      { species: 'NaClO', coeff: 1 },
+      { species: 'H2O', coeff: 1 }
+    ],
+    reactionType: ['redox', 'exothermic', 'disproportionation'],
+    conditions: [],
+    catalyst: null,
+    energy: 'exothermic',
+    reversible: false,
+    priority: 72,
+    maxPerMove: 3,
+    baseScore: 380,
+    effect: { kind: 'disproportionation', heat: 110, heatRadius: 1, blastRadius: 0, emitsElectrons: 0, chargeRadius: 0, shake: 0.003 },
+    explanation:
+      '氯气与氢氧化钠溶液反应生成氯化钠、次氯酸钠和水：Cl₂ + 2NaOH → NaCl + NaClO + H₂O。氯元素在同一反应中由 0 价一部分降低到 −1 价（被还原为 Cl⁻），一部分升高到 +1 价（被氧化为 ClO⁻），属于歧化反应；次氯酸钠是漂白剂与消毒剂的有效成分。',
+    abstraction:
+      'Cl₂ 与 2 个 NaOH 相邻连通即可反应，1:2 化学计量比严格校验。生成的 NaCl、NaClO 与 H₂O 都留在棋盘上，可继续参与中和等后续反应。'
+  },
+  {
     id: 'na_cl2',
     nameZh: '钠在氯气中燃烧',
     nameEn: 'Combustion of sodium in chlorine',

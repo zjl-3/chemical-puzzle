@@ -46,6 +46,7 @@ const KIND_PALETTE: Record<string, string> = {
   violent: '#ef4444',
   corrosion: '#4ade80',
   neutralization: '#2dd4bf',
+  disproportionation: '#facc15',
   synthesis: '#38bdf8',
   'nuclear-fission': '#fb923c',
   'nuclear-fusion': '#67e8f9'

@@ -56,8 +56,13 @@ export class BoardScene extends Phaser.Scene {
   private locked = false;
   private alive = true;
   private pointerStart: { x: number; y: number; cell: Pos | null } | null = null;
-  /** 动画速度倍率（0.55 表示快进；长连锁时自动加速，避免拖沓） */
+  /** 动画时长倍率：<1 表示缩短时长（快进）；长连锁自动加速 */
   private animSpeed = 1;
+  /** 键盘光标与可见性（与鼠标 / 触摸并行可用） */
+  private cursor: Pos = { r: 3, c: 3 };
+  private keyboardVisible = false;
+  private shakeEnabled = true;
+  private domKeyHandler: ((event: KeyboardEvent) => void) | null = null;
 
   constructor(bridge: BoardBridge) {
     super({ key: 'BoardScene' });
@@ -65,6 +70,7 @@ export class BoardScene extends Phaser.Scene {
   }
 
   create(): void {
+    if (this.domKeyHandler) window.removeEventListener('keydown', this.domKeyHandler);
     this.alive = true;
     this.busy = false;
     this.locked = false;
@@ -97,14 +103,20 @@ export class BoardScene extends Phaser.Scene {
     this.buildInitialSprites();
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
+      this.keyboardVisible = false;
       this.pointerStart = { x: pointer.x, y: pointer.y, cell: this.pointerToCell(pointer.x, pointer.y) };
     });
+    // 直接监听 DOM 键盘事件：每个物理按键只触发一次，避免引擎层重复派发造成光标跳两格
+    this.domKeyHandler = (event: KeyboardEvent) => this.handleKey(event);
+    window.addEventListener('keydown', this.domKeyHandler);
     this.input.on('pointerup', (pointer: Phaser.Input.Pointer) => {
       this.handlePointerUp(pointer);
     });
 
     this.events.once('shutdown', () => {
       this.alive = false;
+      if (this.domKeyHandler) window.removeEventListener('keydown', this.domKeyHandler);
+      this.domKeyHandler = null;
       this.sprites.clear();
       this.selected = null;
     });
@@ -239,6 +251,66 @@ export class BoardScene extends Phaser.Scene {
     this.select(cell);
   }
 
+  /**
+   * 键盘操作（与鼠标 / 触摸等价）：
+   * - 方向键：未选中时移动光标；已选中棋子时直接与相邻方向交换
+   * - 空格 / 回车：选中光标处棋子；已选中则取消 / 相邻交换
+   * - Esc：取消当前选中（不关闭暂停等覆盖层）
+   */
+  private handleKey(event: KeyboardEvent): void {
+    if (!this.alive || this.locked || this.busy) return;
+    const key = event.code;
+    const dirs: Record<string, Pos> = {
+      ArrowUp: { r: -1, c: 0 },
+      ArrowDown: { r: 1, c: 0 },
+      ArrowLeft: { r: 0, c: -1 },
+      ArrowRight: { r: 0, c: 1 }
+    };
+    if (key in dirs) {
+      event.preventDefault();
+      this.keyboardVisible = true;
+      const d = dirs[key];
+      if (this.selected) {
+        const from = this.selected;
+        const to = { r: from.r + d.r, c: from.c + d.c };
+        if (to.r < 0 || to.r >= SIZE || to.c < 0 || to.c >= SIZE) return;
+        this.cursor = to;
+        this.redrawHints();
+        void this.attemptSwap(from, to);
+      } else {
+        this.cursor = {
+          r: Math.min(SIZE - 1, Math.max(0, this.cursor.r + d.r)),
+          c: Math.min(SIZE - 1, Math.max(0, this.cursor.c + d.c))
+        };
+        this.redrawHints();
+      }
+      return;
+    }
+    if (key === 'Space' || key === 'Enter') {
+      event.preventDefault();
+      this.keyboardVisible = true;
+      if (!this.selected) {
+        this.select(this.cursor);
+        return;
+      }
+      if (samePos(this.selected, this.cursor)) {
+        this.clearSelection();
+        return;
+      }
+      if (isAdjacent(this.selected, this.cursor)) {
+        const from = this.selected;
+        this.clearSelection();
+        void this.attemptSwap(from, this.cursor);
+      } else {
+        this.select(this.cursor);
+      }
+      return;
+    }
+    if (key === 'Escape' && this.selected) {
+      this.clearSelection();
+    }
+  }
+
   private select(cell: Pos): void {
     this.selected = cell;
     this.selRing?.setPosition(centerOf(cell.c), centerOf(cell.r)).setVisible(true);
@@ -313,6 +385,16 @@ export class BoardScene extends Phaser.Scene {
         }
       }
     }
+
+    // 键盘光标
+    if (this.keyboardVisible) {
+      const cx = centerOf(this.cursor.c);
+      const cy = centerOf(this.cursor.r);
+      g.lineStyle(2.5, 0x93c5fd, 0.95);
+      g.strokeRoundedRect(cx - 36, cy - 36, 72, 72, 17);
+      g.lineStyle(1.5, 0xf8fafc, 0.7);
+      g.strokeRoundedRect(cx - 39, cy - 39, 78, 78, 19);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -359,6 +441,8 @@ export class BoardScene extends Phaser.Scene {
     this.selRing?.setVisible(false);
     this.hintGfx?.clear();
 
+    const prefs = this.bridge.getPreferences?.() ?? { animSpeed: 1, shake: true };
+    this.shakeEnabled = prefs.shake;
     const result = this.bridge.trySwap(a, b);
     if (!result.valid) {
       this.bridge.onInvalidSwap();
@@ -369,7 +453,7 @@ export class BoardScene extends Phaser.Scene {
       return;
     }
 
-    this.animSpeed = result.frames.length > 8 ? 0.55 : 1;
+    this.animSpeed = (result.frames.length > 8 ? 0.55 : 1) * prefs.animSpeed;
     await this.animateSwapSprites(a, b);
     if (!this.alive) return;
 
@@ -394,6 +478,10 @@ export class BoardScene extends Phaser.Scene {
     this.bridge.onSwapResolved(result);
   }
 
+  private shakeCam(duration: number, intensity: number): void {
+    if (this.shakeEnabled) this.cameras.main.shake(duration, intensity);
+  }
+
   private tweenP(config: Phaser.Types.Tweens.TweenBuilderConfig): Promise<void> {
     const done = config.onComplete;
     return new Promise((resolve) => {
@@ -410,8 +498,8 @@ export class BoardScene extends Phaser.Scene {
       };
       const rawDuration = typeof config.duration === 'number' ? config.duration : 160;
       const rawDelay = typeof config.delay === 'number' ? config.delay : 0;
-      const duration = Math.max(40, Math.round(rawDuration / this.animSpeed));
-      const delay = Math.round(rawDelay / this.animSpeed);
+      const duration = Math.max(30, Math.round(rawDuration * this.animSpeed));
+      const delay = Math.round(rawDelay * this.animSpeed);
       this.tweens.add({
         ...config,
         duration,
@@ -419,7 +507,7 @@ export class BoardScene extends Phaser.Scene {
         onComplete: finish
       });
       // 兜底：低帧率环境下 tween 帧回调可能被拉长，用真实计时器保证连锁流程不被卡住
-      window.setTimeout(finish, duration + delay + 60);
+      window.setTimeout(finish, duration + delay + 55);
     });
   }
 
@@ -793,7 +881,7 @@ export class BoardScene extends Phaser.Scene {
       this.ringPulse(from.x, from.y, '#fde047', 0.75, 300);
     }
     this.cameras.main.flash(110, 253, 224, 71, false);
-    this.cameras.main.shake(120, 0.003);
+    this.shakeCam(120, 0.003);
     this.tweens.add({
       targets: g,
       alpha: 0,
@@ -815,7 +903,7 @@ export class BoardScene extends Phaser.Scene {
         const { x, y } = this.posOf(centerPos);
         const scale = (eff.radius ?? 1) >= 2 ? 1.7 : 1.15;
         this.cameras.main.flash(150, 255, 190, 110, false);
-        this.cameras.main.shake(220, 0.008);
+        this.shakeCam(220, 0.008);
         this.glowFlash(x, y, '#ffb347', 2.4 * scale, 280);
         this.ringPulse(x, y, eff.palette ?? '#fb923c', 1.5 * scale, 400);
         this.ringPulse(x, y, '#fde68a', 0.9 * scale, 280);
@@ -827,7 +915,7 @@ export class BoardScene extends Phaser.Scene {
         if (!centerPos) break;
         const { x, y } = this.posOf(centerPos);
         this.cameras.main.flash(220, 255, 220, 180, false);
-        this.cameras.main.shake(420, 0.014);
+        this.shakeCam(420, 0.014);
         this.glowFlash(x, y, '#ff5747', 3.2, 320);
         this.ringPulse(x, y, '#ef4444', 2.1, 460);
         this.ringPulse(x, y, '#fb923c', 1.5, 360);
@@ -840,7 +928,7 @@ export class BoardScene extends Phaser.Scene {
         if (!centerPos) break;
         const { x, y } = this.posOf(centerPos);
         this.cameras.main.flash(110, 255, 180, 90, false);
-        this.cameras.main.shake(140, 0.004);
+        this.shakeCam(140, 0.004);
         this.glowFlash(x, y, '#f97316', 1.8, 250);
         this.ringPulse(x, y, '#f97316', 1.0, 320);
         this.burst(x, y, '#f97316', 11, 1.3);
@@ -867,6 +955,15 @@ export class BoardScene extends Phaser.Scene {
         this.burst(x, y, '#99f6e4', 9, 1.0);
         break;
       }
+      case 'disproportionation': {
+        if (!centerPos) break;
+        const { x, y } = this.posOf(centerPos);
+        this.glowFlash(x, y, '#fde68a', 1.35, 300);
+        this.ringPulse(x, y, '#facc15', 1.0, 340);
+        this.burst(x, y, '#fde047', 9, 1.0);
+        this.burst(x, y, '#a3e635', 5, 0.85);
+        break;
+      }
       case 'synthesis': {
         if (!centerPos) break;
         const { x, y } = this.posOf(centerPos);
@@ -881,7 +978,7 @@ export class BoardScene extends Phaser.Scene {
         const { x, y } = this.posOf(centerPos);
         const fusion = eff.type === 'nuclear-fusion';
         this.cameras.main.flash(fusion ? 280 : 200, fusion ? 200 : 255, fusion ? 250 : 210, 255, false);
-        this.cameras.main.shake(fusion ? 600 : 440, fusion ? 0.02 : 0.014);
+        this.shakeCam(fusion ? 600 : 440, fusion ? 0.02 : 0.014);
         const rings = fusion ? 3 : 2;
         for (let i = 0; i < rings; i += 1) {
           this.time.delayedCall(i * 80, () => {

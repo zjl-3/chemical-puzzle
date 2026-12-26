@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createChemistryEngine } from '../src/data/index';
 import { LEVELS, LEVEL_MAP } from '../src/data/levels';
 import { GameController } from '../src/core/game/GameController';
+import { gridRows } from './helpers';
 import { snapshotGrid, findMatches } from '../src/core/board';
 import type { LevelDef } from '../src/data/levels';
 import { inertGrid, seededRng, setCell } from './helpers';
@@ -208,6 +209,88 @@ describe('GameController：交换判定、结算与关卡流程', () => {
     const l11 = play(11, 11 * 97 + 11);
     expect(l11.outcome).toBe('cleared');
     expect(l11.counters.nuclear).toBeGreaterThanOrEqual(1);
+  });
+
+  it('单局快照序列化 / 恢复：棋盘、温度、计数、步数与随机数状态完整还原，可继续游玩', () => {
+    const level = LEVEL_MAP[2];
+    const ctrl = new GameController(level, engine, { rng: seededRng(77) });
+    // 先执行一次有效交换，产生非初始状态
+    let picked: { a: { r: number; c: number }; b: { r: number; c: number } } | null = null;
+    for (let r = 0; r < 8 && !picked; r += 1) {
+      for (let c = 0; c < 8 && !picked; c += 1) {
+        if (c + 1 < 8 && ctrl.previewSwap({ r, c }, { r, c: c + 1 }).valid) picked = { a: { r, c }, b: { r, c: c + 1 } };
+        else if (r + 1 < 8 && ctrl.previewSwap({ r, c }, { r: r + 1, c }).valid) picked = { a: { r, c }, b: { r: r + 1, c } };
+      }
+    }
+    expect(picked).not.toBeNull();
+    ctrl.trySwap(picked!.a, picked!.b);
+    ctrl.env.addHeat({ r: 2, c: 2 }, 180, 2);
+
+    const snapshot = ctrl.serializeSession();
+    expect(snapshot.levelId).toBe(level.id);
+    expect(snapshot.movesLeft).toBe(ctrl.movesLeft);
+    expect(snapshot.score).toBe(ctrl.score);
+    expect(snapshot.outcome).toBe('playing');
+    expect(snapshot.counters).toEqual(ctrl.counters);
+    expect(snapshot.temp).toEqual(ctrl.env.snapshot());
+    // JSON 往返后仍能恢复
+    const roundTripped = JSON.parse(JSON.stringify(snapshot));
+    const restored = GameController.restore(level, engine, roundTripped, { rng: seededRng(78) });
+
+    expect(restored.movesLeft).toBe(ctrl.movesLeft);
+    expect(restored.score).toBe(ctrl.score);
+    expect(restored.outcome).toBe(ctrl.outcome);
+    expect(restored.stars).toBe(ctrl.stars);
+    expect(restored.counters).toEqual(ctrl.counters);
+    expect(gridRows(restored.grid)).toEqual(gridRows(ctrl.grid));
+    expect(restored.grid[0][0]?.charge).toBe(ctrl.grid[0][0]?.charge);
+    expect(restored.env.snapshot()).toEqual(ctrl.env.snapshot());
+    expect(restored.getGoalProgress().map((g) => g.current)).toEqual(ctrl.getGoalProgress().map((g) => g.current));
+    expect(restored.getReadyHints().length).toBe(ctrl.getReadyHints().length);
+
+    // 恢复后的新控制器可以继续有效操作
+    let next: { a: { r: number; c: number }; b: { r: number; c: number } } | null = null;
+    for (let r = 0; r < 8 && !next; r += 1) {
+      for (let c = 0; c < 8 && !next; c += 1) {
+        if (c + 1 < 8 && restored.previewSwap({ r, c }, { r, c: c + 1 }).valid) next = { a: { r, c }, b: { r, c: c + 1 } };
+        else if (r + 1 < 8 && restored.previewSwap({ r, c }, { r: r + 1, c }).valid) next = { a: { r, c }, b: { r: r + 1, c } };
+      }
+    }
+    expect(next).not.toBeNull();
+    const beforeMoves = restored.movesLeft;
+    const res = restored.trySwap(next!.a, next!.b);
+    expect(res.valid).toBe(true);
+    expect(restored.movesLeft).toBe(beforeMoves - 1);
+  });
+
+  it('默认随机源为可序列化确定性 RNG：同快照恢复后对同一组交换给出相同结果', () => {
+    const level = LEVEL_MAP[1];
+    const ctrl = new GameController(level, engine);
+    const snap = JSON.parse(JSON.stringify(ctrl.serializeSession()));
+    expect(typeof snap.rngState).toBe('number');
+    // 用相同快照与同一 rngState 恢复两份控制器
+    const a = GameController.restore(level, engine, JSON.parse(JSON.stringify(snap)));
+    const b = GameController.restore(level, engine, JSON.parse(JSON.stringify(snap)));
+    // 各自寻找第一个有效交换（预览不消耗随机数，因此选择一致）
+    const findSwap = (c: GameController) => {
+      for (let r = 0; r < 8; r += 1) {
+        for (let col = 0; col < 8; col += 1) {
+          if (col + 1 < 8 && c.previewSwap({ r, c: col }, { r, c: col + 1 }).valid) return { a: { r, c: col }, b: { r, c: col + 1 } };
+          if (r + 1 < 8 && c.previewSwap({ r, c: col }, { r: r + 1, c: col }).valid) return { a: { r, c: col }, b: { r: r + 1, c: col } };
+        }
+      }
+      return null;
+    };
+    const sa = findSwap(a);
+    const sb = findSwap(b);
+    expect(sa).toEqual(sb);
+    const ra = a.trySwap(sa!.a, sa!.b);
+    const rb = b.trySwap(sb!.a, sb!.b);
+    expect(ra.valid).toBe(true);
+    expect(gridRows(a.grid)).toEqual(gridRows(b.grid));
+    expect(a.score).toBe(b.score);
+    expect(a.env.snapshot()).toEqual(b.env.snapshot());
+    expect(ra.reactionRecords.map((x) => x.reactionId)).toEqual(rb.reactionRecords.map((x) => x.reactionId));
   });
 
   it('随机对局冒烟测试：12 个关卡各进行多次随机有效交换，状态始终合法', () => {

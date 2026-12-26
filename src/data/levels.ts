@@ -14,6 +14,8 @@ export interface LevelDef {
   /** 所属成长阶段 1..5 */
   stage: number;
   brief: string;
+  /** 本关首次进入时在开场导览中展示的新机制 / 新知识要点 */
+  unlocks: string[];
   /** 棋盘随机池（含权重） */
   pool: string[];
   /** 开局额外放置的特殊棋子（点火器 / 核核心等非匹配道具） */
@@ -53,6 +55,7 @@ export const LEVELS: LevelDef[] = [
     stage: 1,
     brief:
       '交换相邻棋子，让 3 个及以上相同原子连成一线。原子匹配不再只是消失：它们会按成键规则聚合为分子（每 2 个原子生成 1 个分子），多余的原子保留在棋盘上。让足够多的 H 与 O 各自成键。',
+    unlocks: ['原子匹配成键：2 个 H → H₂、2 个 O → O₂', '原子守恒：多出的原子保留在棋盘上', '产物优先落在匹配路径末端'],
     pool: [H, H, H, H, O, O, O, H, O],
     seeds: {},
     moves: 18,
@@ -78,6 +81,7 @@ export const LEVELS: LevelDef[] = [
     stage: 1,
     brief:
       '本关环境持续提供「点燃」。当 2 个 H₂ 与 1 个 O₂ 相邻连通时，会立刻发生 2H₂ + O₂ → 2H₂O 的剧烈放热反应并引发爆炸冲击；爆炸释放的热量还会点燃附近的下一组氢氧。目标：生成 3 个 H₂O。',
+    unlocks: ['点燃环境与放热爆炸', '热量向外扩散，点燃附近下一组可燃物', '单步连锁与 COMBO 连击'],
     pool: [H, H, H, H, H, O, O, O, O],
     seeds: {},
     moves: 20,
@@ -100,6 +104,7 @@ export const LEVELS: LevelDef[] = [
     stage: 1,
     brief:
       '本关没有常驻点燃环境，需要把「点火器」换到反应物旁边提供一次点燃。碳完全燃烧还需要充足氧气：反应中心 2 格内至少有 2 个 O₂。C + O₂ → CO₂ 属于普通放热（升温 160 °C，无爆炸冲击），与氢氧爆炸的烈度不同。',
+    unlocks: ['点火器：一次性提供点燃条件', '充足氧气：反应中心 2 格内 ≥2 个 O₂', '普通放热（无冲击）与爆炸的强度差异'],
     pool: [H, H, H, O, O, O, O, C, C, C, C, 'igniter'],
     seeds: { igniter: 2 },
     moves: 26,
@@ -122,6 +127,7 @@ export const LEVELS: LevelDef[] = [
     stage: 2,
     brief:
       '氯原子匹配会聚合为 Cl₂。2 个 Na 与 1 个 Cl₂ 在加热条件下爆炸反应生成 2 个 NaCl（离子化合物）；H₂ 与 Cl₂ 在点燃条件下燃烧生成 HCl。两种反应都会放热，但强度不同。',
+    unlocks: ['Cl 原子匹配聚合为 Cl₂', 'Na 没有双原子分子：匹配释放电荷并升温', '2Na + Cl₂ → 2NaCl 爆炸合成'],
     pool: [Na, Na, Na, Na, Cl, Cl, Cl, Cl, Cl, H, H, H, O, O],
     seeds: {},
     moves: 24,
@@ -144,6 +150,7 @@ export const LEVELS: LevelDef[] = [
     stage: 3,
     brief:
       '本关常驻「点燃」。生成 H₂ 与 Cl₂ 后让它们相邻，即可发生 H₂ + Cl₂ → 2HCl（苍白色火焰的放热反应）。生成的 HCl 是强酸，会留在棋盘上，可被碱中和，也能腐蚀活泼金属。目标：生成 4 个 HCl。',
+    unlocks: ['H₂ 在 Cl₂ 中燃烧生成 HCl', '酸留在棋盘上可继续参与反应'],
     pool: [H, H, H, H, H, H, Cl, Cl, Cl, Cl, Cl, O, O],
     seeds: {},
     moves: 22,
@@ -166,10 +173,11 @@ export const LEVELS: LevelDef[] = [
     stage: 3,
     brief:
       '盐酸遇到氢氧化钠会发生中和反应：HCl + NaOH → NaCl + H₂O，生成盐和水并放热。反应只对数据中注册的酸碱对成立，不会腐蚀无关物质。本关棋盘上散布着 NaOH 与少量 HCl，也可以自己用 H + Cl 合成盐酸。',
+    unlocks: ['酸碱中和：HCl + NaOH → NaCl + H₂O', 'NaOH 等碱与 HCl 等酸物质', '歧化反应：Cl₂ + 2NaOH → NaCl + NaClO + H₂O', '中和放热温和、无爆炸冲击'],
     pool: ['NaOH', 'NaOH', 'NaOH', 'NaOH', 'HCl', 'HCl', H, H, H, Cl, Cl, O, O, O],
     seeds: {},
     moves: 24,
-    allowedReactions: ['neutralization_hcl', 'h2_cl2', 'h2_combustion'],
+    allowedReactions: ['neutralization_hcl', 'cl2_naoh', 'h2_cl2', 'h2_combustion'],
     ambientConditions: ['ignite'],
     goals: [{ type: 'produce', species: 'NaCl', count: 2 }],
     twoStarMovesLeft: 8,
@@ -178,7 +186,7 @@ export const LEVELS: LevelDef[] = [
       goal: { type: 'produce', species: 'H2O', count: 3 }
     },
     boardRule: '随机生成 8×8 棋盘：NaOH / HCl 分子与 H / Cl / O 原子，无初始三连；环境条件：点燃。',
-    tip: '中和需要 1 个 HCl 与 1 个 NaOH 相邻连通。中和放热 70 °C（范围 1），属于温和放热，无爆炸冲击；生成的 NaCl 与 H₂O 都留在棋盘上。'
+    tip: '中和需要 1 个 HCl 与 1 个 NaOH 相邻连通。本关还开放氯气与 NaOH 的歧化反应：1 个 Cl₂ 与 2 个 NaOH 生成 NaCl、NaClO 和 H₂O，同样能完成 NaCl 目标；中和放热温和无冲击。'
   },
   {
     id: 7,
@@ -188,6 +196,7 @@ export const LEVELS: LevelDef[] = [
     stage: 4,
     brief:
       '锌与盐酸发生置换反应：Zn + 2HCl → ZnCl₂ + H₂。反应放出氢气，同时释放电子注入周围 1 格内的导体（金属、酸、碱溶液都能导电；H₂O、CO₂、盐固体等绝缘体阻断电链）。当 2 个及以上相邻导体带电时形成电链放电。',
+    unlocks: ['置换反应：Zn + 2HCl → ZnCl₂ + H₂', '电子转移：向周围导体注入电荷', '导体与绝缘体的区分'],
     pool: [Zn, Zn, Zn, Zn, Zn, 'HCl', 'HCl', 'HCl', 'HCl', H, H, Cl, Cl, O],
     seeds: {},
     moves: 26,
@@ -213,6 +222,7 @@ export const LEVELS: LevelDef[] = [
     stage: 4,
     brief:
       '删繁就简，本关只开放锌与盐酸反应。利用「电荷释放器」或锌与盐酸释放的电子，让多个导体棋子连通带电，触发两次电链放电。绝缘体（如 H₂O、Cl₂、O₂）会切断电链。',
+    unlocks: ['电荷释放器：邻接导体自动注入电子', '电荷沿连通导体传播形成电链放电', '绝缘体会阻断电链'],
     pool: [Zn, Zn, Zn, Zn, 'HCl', 'HCl', 'HCl', 'HCl', Na, Na, Na, Na, C, C, C, C, 'chargeseed', O, O],
     seeds: { chargeseed: 1 },
     moves: 24,
@@ -238,6 +248,7 @@ export const LEVELS: LevelDef[] = [
     stage: 4,
     brief:
       'N₂ + 3H₂ ⇌ 2NH₃ 需要三个条件：高压（本关环境已提供）、高温（局部 ≥250 °C 或相邻高温包）、铁催化剂 Fe（相邻棋盘上的 Fe 棋子，不被消耗）。原料需要 1 个 N₂ 与 3 个 H₂ 连成一片。',
+    unlocks: ['高压环境由关卡提供', '高温包：一次性提供加热 / 高温并额外放热', 'Fe 铁催化剂：相邻生效且不消耗', '工业合成氨 N₂ + 3H₂ ⇌ 2NH₃'],
     pool: [N, N, N, N, N, H, H, H, H, H, H, H, 'heatpack', 'Fe', 'Fe'],
     seeds: { Fe: 2, heatpack: 2 },
     moves: 28,
@@ -260,6 +271,7 @@ export const LEVELS: LevelDef[] = [
     stage: 5,
     brief:
       '稀有金属铯 Cs 不能三消。当 2 个 Cs 与 2 个 H₂O 相邻连通时，发生剧烈的 2Cs + 2H₂O → 2CsOH + H₂ 反应（抽象化游戏表现，不对应任何现实操作）。反应升温 520 °C、半径 2 的爆炸冲击，足以点燃附近的氢氧混合气。低温包可以在局部过热时自动吸热降温。',
+    unlocks: ['铯 Cs：稀有高危棋子，不能三消', '2Cs + 2H₂O → 2CsOH + H₂ 剧烈放热爆炸', '低温包：相邻高温时自动吸热降温'],
     pool: ['H2O', 'H2O', 'H2O', 'H2O', 'H2O', 'Cs', H, H, O, O, 'coldpack'],
     seeds: { Cs: 2 },
     moves: 24,
@@ -282,6 +294,7 @@ export const LEVELS: LevelDef[] = [
     stage: 5,
     brief:
       '「裂变核心」是教学抽象化的稀有道具，不涉及任何现实核材料或参数。它本身不能三消；当爆炸冲击波扫到裂变核心、或电链经过它旁边时，会触发大范围裂变冲击（清除半径 3 内普通物质并释放 700 °C 高热）。本关：用氢氧爆炸或铯水爆炸触发 1 次裂变。',
+    unlocks: ['裂变核心：被爆炸冲击或电链触及后大范围引爆', '放大热量与冲击波，可引爆相邻核心', '抽象核反应仅作玩法表现'],
     pool: [H, H, H, H, O, O, O, O, C, C, 'H2O', 'H2O', 'igniter', 'fission', 'fission'],
     seeds: { fission: 2, igniter: 2 },
     moves: 26,
@@ -304,6 +317,7 @@ export const LEVELS: LevelDef[] = [
     stage: 5,
     brief:
       '最终实验：聚变核心所在格温度达到 350 °C 时触发超大范围聚变冲击（半径 4）。把铯与水反应的 520 °C 高温或裂变冲击送给聚变核心，再让冲击波连锁引爆其他核心，制造单步 4 连以上的终极连锁。所有关卡机制在此汇合。',
+    unlocks: ['聚变核心：所在格 ≥350 °C 时触发超大范围冲击', '终极连锁：匹配 / 裂变 / 聚变 / 电链 / 反应混合结算', '考验你的布局规划能力'],
     pool: [
       'H2O', 'H2O', 'H2O', 'H2O', 'Cs', 'Cs', H, H, H, O, O, O, C, C, N, Cl, Na, Zn, 'HCl', 'NaOH',
       'chargeseed', 'heatpack', 'igniter', 'Fe', 'fission', 'fusion', 'fusion'
